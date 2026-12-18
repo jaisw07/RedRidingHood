@@ -1,0 +1,7 @@
+.pixi
+web
+evals
+demo-repo-seed
+**/__pycache__
+.env
+*.pdf

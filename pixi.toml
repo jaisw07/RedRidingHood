@@ -1,0 +1,49 @@
+[workspace]
+name = "redridinghood"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-arm64"]
+
+# Linux wheels like caio need manylinux_2_34; the Docker images have glibc >= 2.35.
+# Deprecated table (pixi warns), but named-platform syntax would rename linux-64.
+[system-requirements]
+libc = "2.34"
+
+[dependencies]
+python = "3.12.*"
+
+[pypi-dependencies]
+fastapi = ">=0.115"
+uvicorn = { version = ">=0.32", extras = ["standard"] }
+pydantic = ">=2.9"
+pydantic-settings = ">=2.6"
+httpx = ">=0.27"
+langgraph = ">=0.2"
+langgraph-checkpoint-postgres = ">=2.0"
+psycopg = { version = ">=3.2", extras = ["binary", "pool"] }
+langchain-google-genai = ">=2.0"
+langchain-mcp-adapters = ">=0.1"
+fastmcp = ">=2.0"
+langfuse = ">=2.50"
+rrh-api = { path = "api", editable = true }
+
+[feature.dev.dependencies]
+nodejs = "22.*"
+gh = "*"
+pytest = "*"
+pytest-asyncio = "*"
+ruff = "*"
+psutil = ">=7.2.2,<8"
+
+[environments]
+default = { features = ["dev"], solve-group = "main" }
+prod = { features = [], solve-group = "main" }
+
+[tasks]
+api = { cmd = "uvicorn app.main:app --reload --port 8000", cwd = "api" }
+test = { cmd = "pytest -q", cwd = "api" }
+lint = "ruff check api evals"
+web-install = { cmd = "npm install", cwd = "web" }
+web = { cmd = "npm run dev", cwd = "web" }
+deploy-api = "npx --yes @railway/cli up --detach"
+setup = "bash scripts/setup-wizard.sh"
+seed-demo = "bash scripts/seed-demo-repo.sh"
