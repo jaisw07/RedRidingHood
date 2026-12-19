@@ -33,6 +33,22 @@ class Verdict(BaseModel):
 ActionKind = Literal["fix_plan", "rerun", "report", "choose_test_fix"]
 
 
+class FileChange(BaseModel):
+    """One file as the executor applied it: before/after content (None = file absent)."""
+
+    path: str
+    before: str | None
+    after: str | None
+    reason: str = ""  # the fixer's own reason, shown on an approval card
+
+
+class PatchCheck(BaseModel):
+    """Policy gate result. blocked: can never go out. needs_approval: a human must OK it."""
+
+    blocked: list[str] = Field(default_factory=list)
+    needs_approval: list[str] = Field(default_factory=list)
+
+
 class ProposedAction(BaseModel):
     """What the agent wants to do next. Code builds this from the verdict; a human approves it."""
 

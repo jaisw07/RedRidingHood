@@ -1,6 +1,11 @@
 """Code gates the LLM cannot override (PLAN.md §5)."""
 
-from app.schemas import ProposedAction, Verdict
+import difflib
+import itertools
+import posixpath
+
+from app.schemas import FileChange, PatchCheck, ProposedAction, Verdict
+from app.tools import is_test_path
 
 # Per-category contract: at least one cited evidence item must be of one of these kinds.
 CONTRACT: dict[str, set[str]] = {
@@ -90,3 +95,54 @@ def action_for(v: Verdict, base_run_url: str | None = None) -> ProposedAction:
         detail="Not enough evidence for a verdict. See what was checked and what is missing.",
         options=["acknowledge"],
     )
+
+
+MAX_CHANGED_LINES = 200  # above this, a human approves the patch (not a hard block)
+MAX_FILES = 5
+
+
+def _bad_path(path: str) -> str | None:
+    """Why a path may not be touched at all, or None. Only plain repo-relative paths pass."""
+    if not path or "\\" in path or path.startswith("/") or posixpath.normpath(path) != path:
+        return "not a plain repo-relative path"
+    if ".." in path.split("/"):
+        return "points outside the repo"
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith(".env") and name != ".env.example":
+        return "secrets files are off limits"
+    return None
+
+
+def changed_lines(c: FileChange) -> int:
+    a = (c.before or "").splitlines()
+    b = (c.after or "").splitlines()
+    body = itertools.islice(difflib.unified_diff(a, b, lineterm="", n=0), 2, None)  # skip ---/+++ headers
+    return sum(1 for line in body if line[:1] in "+-")
+
+
+def _why(changes: list[FileChange]) -> str:
+    return "; ".join(f"{c.path}: {c.reason or 'no reason given'}" for c in changes)
+
+
+def check_patch(changes: list[FileChange], *, allow_test_edits: bool = False) -> PatchCheck:
+    """PLAN.md §5 policy gate on the patch the executor actually applied."""
+    res = PatchCheck()
+    for c in changes:
+        if bad := _bad_path(c.path):
+            res.blocked.append(f"{c.path!r}: {bad}")
+        elif c.path.startswith(".github/workflows/"):
+            res.blocked.append(f"{c.path}: workflow files can never be changed by the agent")
+        elif is_test_path(c.path) and not allow_test_edits:
+            res.blocked.append(f"{c.path}: test files are locked for this job")
+        elif c.before is not None and c.after is None:
+            res.needs_approval.append(f"Deletes {c.path}. Fixer's reason: {c.reason or 'no reason given'}")
+    total = sum(changed_lines(c) for c in changes)
+    if total > MAX_CHANGED_LINES:
+        res.needs_approval.append(
+            f"Large patch: {total} changed lines (over {MAX_CHANGED_LINES}). Fixer's reasons: {_why(changes)}"
+        )
+    if len(changes) > MAX_FILES:
+        res.needs_approval.append(
+            f"Wide patch: touches {len(changes)} files (over {MAX_FILES}). Fixer's reasons: {_why(changes)}"
+        )
+    return res
