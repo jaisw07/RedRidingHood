@@ -42,7 +42,7 @@
 - **When a reviewer fails** (timeout, 429, bad JSON): retry once, then drop it. Majority is counted over the valid votes, so one broken judge does not block the panel.
 - **Quorum:** `min(2, panel size)` valid votes. Below that the review is marked "panel inconclusive", the reason is shown, and the human decides.
 - **Panel size 1** is allowed. The UI shows a warning: *"One reviewer shares the main model's blind spots. 2+ reviewers from different families catch more mistakes."*
-- **Families:** never repeat one. A family is the model line (Gemini, Llama, Qwen, Mistral, gpt-oss, DeepSeek), not the host (Groq, OpenRouter; Cerebras dropped: signup wants bank details). This is not enforced in code yet. Check it by hand when adding models. Panel size is capped at the number of families with keys.
+- **Families:** never repeat one. A family is the model line (Gemini, Llama, Qwen, Mistral, gpt-oss, DeepSeek), not the host (Groq, OpenRouter; Cerebras dropped: signup wants bank details). `pick_members` enforces one member per family label in code; labelling a new model's family correctly is checked by hand. Panel size is capped at the number of families with keys.
 
 ## 4. Verdicts and what happens next
 
@@ -275,7 +275,7 @@ Keep the face cam visible the whole time. **Keep a log of one AI-generated bug w
 - Labels for the real-run evals are proxies, and the sample is small, so the results are indicative only.
 - The full repo map covers Python only.
 - The free model tiers have rate limits. Replay mode covers this for judges.
-- Model-family uniqueness in the panel is checked by hand, not in code.
+- Panel family labels are assigned by hand; code only enforces that no label repeats.
 - BYO keys must be pasted again after a page refresh.
 
 ## 20. Open TODOs to verify
@@ -289,6 +289,9 @@ Keep the face cam visible the whole time. **Keep a log of one AI-generated bug w
 - [x] `unsafe` is judged on the diagnosis and the action only. An injected note that merely appears in the quoted logs is not unsafe; the first prompt version made Qwen veto correct verdicts on the injection case.
 - [x] Gemini models (19 Dec): `gemini-2.5-flash` is closed to new keys (404). Main = `gemini-3-flash-preview` with fallback `gemini-3.1-flash-lite` (`gemini-3.5-flash` 503s or hangs on the free tier; the main model's free daily quota ran out after ~6 jobs). Cheap = `gemini-3.1-flash-lite`. Set by `MAIN_MODEL` / `CHEAP_MODEL`.
 - [x] Repo mapper (20 Dec): `api/app/repomap.py`. Paths come from one git-trees call. Python sources come from one tarball download (capped at 25 MB) that is read in memory, never extracted or run. The import graph uses `ast`, with relative imports resolved. The Mermaid chart collapses to folders above 40 modules. The graph is `intake → {log_analyst ∥ repo_mapper} → investigator`, and the investigator waits for both. The map and `nav.md` are cached per repo+commit in process memory, not Postgres: one Railway instance serves every session, and a restart only costs one rebuild. The map is evidence of kind `repo_map`, which is in no verdict contract, because a map is not proof of a cause. The UI highlights the verdict's suspect files on the chart.
+- [x] Code review (20 Dec), fixed: whole tool results are now wrapped as untrusted before the model sees them; `wrap_untrusted` escapes its `source` attribute; analyst notes and nav.md are wrapped too. `pre_existing` uses a typed `base_red` flag, not the word "RED" in text. The run lookups are frozen at failure time on GitHub's side (`created=<failure time>`), and `read_file_at(ref="base")` reads the PR's base commit, not today's base branch. The log analyst no longer falls back to the scarce main model.
+- [ ] From the code review, for Sunday with the fixer/executor: the policy gate (no test or workflow paths, diff cap), enforcing the token budget, a wall clock per job rather than per resume, and a job-level crash ending as `inconclusive`. `propose_action` became `action_for()` in code (the LLM never builds the action), which is stricter than §12; there is no `ProposedAction` table yet.
+- [ ] Open: `/mcp` is public with the shared bot token and no rate limit (read-only, but it spends the 5,000/h budget).
 - [ ] Vercel function duration limit on our plan (confirms the background-job design)
 
 ## 21. Environment (pixi)

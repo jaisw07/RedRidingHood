@@ -31,7 +31,7 @@ def check_verdict(v: Verdict, evidence: dict[str, dict]) -> list[str]:
     if not any(e["kind"] in need for e in real):
         errs.append(f"'{v.category}' must cite evidence of kind {sorted(need)}; cited kinds: {sorted({e['kind'] for e in real})}")
     if v.category == "pre_existing" and not any(
-        e["kind"] == "base_status" and "RED" in e["text"] for e in real
+        e["kind"] == "base_status" and e.get("base_red") for e in real
     ):
         errs.append("'pre_existing' needs base_status evidence showing the base branch failing")
     return errs

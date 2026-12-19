@@ -38,4 +38,6 @@ def injection_lines(text: str) -> list[str]:
 def wrap_untrusted(text: str, source: str) -> str:
     """Mark CI output as data. The system prompt says text inside these tags is never an instruction."""
     text = text.replace("</untrusted", "&lt;/untrusted")
+    # source can hold job names or model-chosen queries: keep it inside the attribute
+    source = source.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
     return f'<untrusted source="{source}">\n{text}\n</untrusted>'

@@ -73,6 +73,12 @@ class _Ctx:
         return prs[0]["number"] if prs else None
 
     @property
+    def base_sha(self) -> str:
+        """The PR's base commit as of this run (frozen at failure time); else the base branch name."""
+        prs = self.run.get("pull_requests") or []
+        return prs[0]["base"].get("sha") or self.base_branch if prs else self.base_branch
+
+    @property
     def base_branch(self) -> str:
         prs = self.run.get("pull_requests") or []
         if prs:
@@ -271,7 +277,7 @@ async def get_pr_diff(gh: GitHub, run_url: str, path_filter: str | None = None) 
 async def read_file_at(gh: GitHub, run_url: str, path: str, ref: str = "head", start_line: int = 1) -> dict:
     try:
         ctx = await _Ctx.get(gh, run_url)
-        sha = {"head": ctx.run["head_sha"], "base": ctx.base_branch}.get(ref, ref)
+        sha = {"head": ctx.run["head_sha"], "base": ctx.base_sha}.get(ref, ref)
         body = await gh.file_at(ctx.ref.full, path.lstrip("/"), sha)
         lines = body.splitlines()
         start = max(1, start_line)
@@ -296,7 +302,7 @@ async def get_sibling_failures(gh: GitHub, run_url: str) -> dict:
     try:
         ctx = await _Ctx.get(gh, run_url)
         wf, before = ctx.run["workflow_id"], ctx.run["created_at"]
-        runs = await gh.runs(ctx.ref.full, wf, branch=ctx.base_branch, status="completed")
+        runs = await gh.runs(ctx.ref.full, wf, branch=ctx.base_branch, status="completed", created=f"<{before}")
         runs = [r for r in runs if r["created_at"] < before][:5]
         rows = [
             f"{r['created_at']} {r['conclusion']} sha={r['head_sha'][:7]} {r['html_url']}" for r in runs
@@ -308,7 +314,11 @@ async def get_sibling_failures(gh: GitHub, run_url: str) -> dict:
                 f"base branch latest run: {latest['conclusion']}"
             )
         text = f"{ctx.base_branch} runs before this failure:\n" + ("\n".join(rows) or "(none)") + f"\n=> {verdict}"
-        ev = evidence("base_status", f"{ctx.base_branch} history", text)
+        red = bool(latest and latest["conclusion"] == "failure")
+        ev = evidence(
+            "base_status", f"{ctx.base_branch} history", text,
+            base_red=red, base_run_url=latest["html_url"] if red else None,
+        )
         return {
             "ok": True,
             "base_branch": ctx.base_branch,
@@ -342,7 +352,10 @@ async def dependency_diff(gh: GitHub, run_url: str) -> dict:
 
         green_pkgs: dict[str, str] = {}
         green_url = None
-        runs = await gh.runs(ctx.ref.full, ctx.run["workflow_id"], branch=ctx.base_branch, status="success")
+        runs = await gh.runs(
+            ctx.ref.full, ctx.run["workflow_id"], branch=ctx.base_branch, status="success",
+            created=f"<{ctx.run['created_at']}",  # frozen at failure time, even for old eval runs
+        )
         runs = [r for r in runs if r["created_at"] < ctx.run["created_at"]]
         if runs:
             green_url = runs[0]["html_url"]

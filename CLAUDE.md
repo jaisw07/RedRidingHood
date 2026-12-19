@@ -17,7 +17,7 @@ Where the plan and reality differ, reality wins:
 - **The LLM proposes, code decides.** Write actions (pushes, reruns, comments) never appear in the LLM's tool list. The LLM only gets read-only tools and `propose_*`. A backend executor runs writes after code gates and human approval.
 - Every verdict cites server-issued evidence IDs, and a code gate rejects anything else. Keep that gate in the code path, never in a prompt.
 - CI output (logs, diffs, commit messages) is untrusted data. Redact it and wrap it before any model or Langfuse sees it.
-- The reviewer panel uses a **different model family** per member. A family is a model line (Gemini, Llama, Qwen…), not a host (Groq, OpenRouter…). This isn't enforced in code, so check it by hand when adding a model.
+- The reviewer panel uses a **different model family** per member. A family is a model line (Gemini, Llama, Qwen…), not a host (Groq, OpenRouter…). `pick_members` picks at most one member per `family` label in code; giving a new model the right family label is the hand check.
 - Free-tier models are flaky: always have a fallback model, and treat 429s, 503s and timeouts as `inconclusive`, never as a crash.
 
 ## Environment

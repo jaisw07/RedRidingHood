@@ -177,7 +177,7 @@ def build_subject(v: Verdict, action: ProposedAction, evidence: dict[str, dict],
             first = (e["text"].strip().splitlines() or [""])[0][:200]
             parts.append(f"[{e['id']}] {e['kind']} from {e['source']}: " + wrap_untrusted(first, e["source"]))
     if notes:
-        parts.append("## Log analyst notes (from another model)\n" + notes[:1200])
+        parts.append("## Log analyst notes (from another model)\n" + wrap_untrusted(notes[:1200], "log analyst"))
     return "\n\n".join(parts)
 
 
