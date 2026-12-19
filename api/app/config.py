@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     recursion_limit: int = 40  # LangGraph graph step limit
     job_wall_clock_s: int = 20 * 60
     jobs_per_ip_per_hour: int = 20
+    # Public /mcp uses the shared bot token: one MCP session is ~3 requests + 1 per tool call.
+    mcp_requests_per_ip_per_hour: int = 60
 
     def db_conninfo(self) -> str:
         url = self.database_url.get_secret_value() if self.database_url else ""

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -16,6 +16,50 @@ from app.mcp_server import mcp
 from app.panel import ROSTER, host_keys, pick_members
 
 mcp_http = mcp.http_app(path="/")
+
+
+class SlidingWindow:
+    """Per-key hit log over the last `window_s` seconds (in memory, one replica)."""
+
+    def __init__(self, window_s: float) -> None:
+        self.window_s = window_s
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def hit(self, key: str, limit: int, now: float | None = None) -> bool:
+        """Record a hit and return True, or return False if `key` is at `limit`."""
+        q, now = self._hits[key], time.time() if now is None else now
+        while q and now - q[0] > self.window_s:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+
+def _client_ip(headers: dict[str, str], client: tuple | None) -> str:
+    fwd = headers.get("x-forwarded-for")
+    return fwd.split(",")[0].strip() if fwd else (client[0] if client else "?")
+
+
+_job_hits = SlidingWindow(3600)
+_mcp_hits = SlidingWindow(3600)
+
+
+class McpRateLimit:
+    """Pure ASGI guard for /mcp (BaseHTTPMiddleware would buffer MCP's streamed responses)."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http":
+            headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+            ip = _client_ip(headers, scope.get("client"))
+            if not _mcp_hits.hit(ip, settings.mcp_requests_per_ip_per_hour):
+                msg = f"limit is {settings.mcp_requests_per_ip_per_hour} MCP requests per hour per IP"
+                await JSONResponse({"detail": msg}, status_code=429)(scope, receive, send)
+                return
+        await self.inner(scope, receive, send)
 
 
 @asynccontextmanager
@@ -33,8 +77,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Same read-only tools for any external MCP client (streamable HTTP).
-app.mount("/mcp", mcp_http)
+# Same read-only tools for any external MCP client (streamable HTTP), rate-limited per IP.
+app.mount("/mcp", McpRateLimit(mcp_http))
 
 
 @app.get("/health")
@@ -52,21 +96,13 @@ def health() -> dict:
 
 # ------------------------------------------------------------------ jobs
 
-_hits: dict[str, deque] = defaultdict(deque)
-
-
 def _rate_limit(ip: str) -> None:
-    q, now = _hits[ip], time.time()
-    while q and now - q[0] > 3600:
-        q.popleft()
-    if len(q) >= settings.jobs_per_ip_per_hour:
+    if not _job_hits.hit(ip, settings.jobs_per_ip_per_hour):
         raise HTTPException(429, f"limit is {settings.jobs_per_ip_per_hour} jobs per hour per IP")
-    q.append(now)
 
 
 def _ip(req: Request) -> str:
-    fwd = req.headers.get("x-forwarded-for")
-    return fwd.split(",")[0].strip() if fwd else (req.client.host if req.client else "?")
+    return _client_ip(dict(req.headers), (req.client.host,) if req.client else None)
 
 
 class StartJob(BaseModel):
