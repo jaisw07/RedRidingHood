@@ -34,7 +34,15 @@ class Settings(BaseSettings):
     # Stop rules (PLAN.md §5)
     max_agent_steps: int = 8  # investigator tool rounds
     recursion_limit: int = 40  # LangGraph graph step limit
-    job_wall_clock_s: int = 20 * 60
+    job_wall_clock_s: int = 30 * 60  # hard cap per graph run (crash guard); the fix loop stops itself at 20
+
+    # Fix loop (PLAN.md §5, §7)
+    sandbox_repos: list[str] = ["jaisw07/wolfpack"]  # upstreams the bot may fork and push fixes for
+    max_fix_attempts: int = 3
+    fix_wall_clock_s: int = 20 * 60  # whole fix loop, from plan approval, across resumes
+    job_token_budget: int = 400_000
+    ci_poll_s: float = 10
+    ci_timeout_s: float = 15 * 60
     jobs_per_ip_per_hour: int = 20
     # Public /mcp uses the shared bot token: one MCP session is ~3 requests + 1 per tool call.
     mcp_requests_per_ip_per_hour: int = 60

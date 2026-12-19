@@ -153,12 +153,15 @@ class Jobs:
 
     # ------------------------------------------------------------ lifecycle
 
-    async def create(self, run_url: str, ip: str | None, panel_size: int | None = None) -> str:
+    async def create(self, run_url: str, ip: str | None, panel_size: int | None = None, approval_mode: str = "plan") -> str:
         job_id = uuid.uuid4().hex[:12]
         async with self.pool.connection() as c:
             await c.execute("insert into rrh_jobs(id, run_url, status, ip) values (%s,%s,'queued',%s)", (job_id, run_url, ip))
         await self.emit(job_id, {"type": "status", "status": "queued", "run_url": run_url})
-        self._launch(job_id, {"run_url": run_url, "panel_size": panel_size or settings.panel_size})
+        self._launch(
+            job_id,
+            {"run_url": run_url, "panel_size": panel_size or settings.panel_size, "job_id": job_id, "approval_mode": approval_mode},
+        )
         return job_id
 
     async def resume(self, job_id: str, decision: dict) -> None:
@@ -208,7 +211,7 @@ class Jobs:
         except asyncio.CancelledError:
             raise
         except TimeoutError:
-            await self.emit(job_id, {"type": "error", "code": "TIMEOUT", "text": "Job hit the 20 min wall-clock limit."})
+            await self.emit(job_id, {"type": "error", "code": "TIMEOUT", "text": f"Job hit the {settings.job_wall_clock_s // 60} min wall-clock limit."})
             await self.set_status(job_id, "failed")
         except GraphRecursionError:
             await self.emit(job_id, {"type": "error", "code": "STEP_LIMIT", "text": "Graph step limit reached."})

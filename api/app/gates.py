@@ -67,6 +67,7 @@ def action_for(v: Verdict, base_run_url: str | None = None) -> ProposedAction:
             title="Fix it in a sandbox fork",
             detail=f"Draft a patch for {files}, push it to a bot-fork branch, and run CI there "
             "(max 3 attempts). Test files and workflows stay locked.",
+            options=["approve", "fix_manually", "reject"],
         )
     if c in ("flaky", "infra"):
         return ProposedAction(

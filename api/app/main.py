@@ -3,6 +3,7 @@ import os
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -108,6 +109,7 @@ def _ip(req: Request) -> str:
 class StartJob(BaseModel):
     run_url: str
     panel_size: int | None = Field(default=None, ge=1, le=5)
+    approval_mode: Literal["plan", "each_push"] = "plan"
 
 
 class Resume(BaseModel):
@@ -122,7 +124,7 @@ async def start_job(body: StartJob, req: Request) -> dict:
     except ToolError as e:
         raise HTTPException(422, e.message) from e
     _rate_limit(_ip(req))
-    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size)
+    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode)
     return {"job_id": job_id}
 
 

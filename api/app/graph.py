@@ -1,7 +1,8 @@
 """The RedRidingHood agent graph (PLAN.md §3).
 
 intake (deterministic) -> {log_analyst (cheap model) || repo_mapper (code + cheap model)} -> investigator <-> tools -> verdict -> gate -> panel
--> propose -> approval (interrupt) -> END
+-> propose -> approval (interrupt) -> execute | fix loop (app.fixer) -> END
+regression/dependency verdicts get a fix plan (planner) before the panel, so the panel and the human review it.
 
 The LLM proposes; code decides. Tools are read-only MCP tools. The verdict must cite evidence IDs
 the tools issued (app.gates). Each node streams UI events with get_stream_writer().
@@ -27,6 +28,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
 from app.config import settings
+from app.fixer import make_fix_nodes
 from app.gates import action_for, check_verdict, downgrade
 from app.panel import (
     ROSTER,
@@ -39,7 +41,7 @@ from app.panel import (
     review,
 )
 from app.redact import wrap_untrusted
-from app.schemas import Decision, PanelDecision, Verdict
+from app.schemas import Decision, FixPlan, PanelDecision, ProposedAction, Verdict
 
 
 def _merge(a: dict, b: dict) -> dict:
@@ -62,6 +64,26 @@ class State(TypedDict, total=False):
     panel: dict
     proposal: dict
     decision: dict
+    # fix loop (app.fixer)
+    job_id: str
+    approval_mode: str  # "plan" (default) | "each_push"
+    allow_test_edits: bool
+    fix_plan: dict
+    fix_files: dict
+    fix_base: dict
+    fix_context: str
+    fix_feedback: list[str]
+    fix_started_at: float
+    attempts: list[dict]
+    pending: dict | None
+    policy_tries: int
+    policy_route: str
+    policy_needs: list[str]
+    sandbox: dict
+    fix_status: str | None
+    fix_stop: str | None
+    patch_panel: dict
+    final_diff: str
 
 
 SYSTEM = """You are the investigator in RedRidingHood, a CI failure forensics agent.
@@ -203,6 +225,28 @@ async def _run_tool(tool: BaseTool, args: dict, call_id: str, writer) -> tuple[d
     shown["evidence_ids"] = [f"{e['id']} ({e['kind']}: {e['source']})" for e in evs]
     content = wrap_untrusted(json.dumps(shown)[:9000], f"tool {tool.name}")
     return out, ToolMessage(content=content, tool_call_id=call_id, name=tool.name)
+
+
+FIX_CATEGORIES = ("regression", "dependency")
+
+
+def action_with_plan(state: dict, base_run_url: str | None) -> ProposedAction:
+    """The code-built action, plus the fix plan when there is one (the panel and the human review both)."""
+    v = Verdict(**state["verdict"])
+    plan = FixPlan(**state["fix_plan"]) if state.get("fix_plan") else None
+    if state.get("allow_test_edits") and plan:
+        return ProposedAction(
+            kind="fix_plan",
+            title="Fix the test in a sandbox fork",
+            detail="You unlocked test files for this job. Apply the plan on a bot-fork branch and run CI there "
+            "(max 3 attempts). Workflows stay locked.",
+            options=["approve", "fix_manually", "reject"],
+            plan=plan,
+        )
+    a = action_for(v, base_run_url)
+    if a.kind == "fix_plan" and plan:
+        a.plan = plan
+    return a
 
 
 def build_graph(tools: list[BaseTool], checkpointer=None):
@@ -369,7 +413,9 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         return {"verdict": downgrade(v, errs).model_dump(), "gate_errors": []}
 
     def route_gate(state: State) -> str:
-        return "verdict" if state.get("gate_errors") else "panel"
+        if state.get("gate_errors"):
+            return "verdict"
+        return "planner" if state["verdict"]["category"] in FIX_CATEGORIES else "panel"
 
     def _base_url(state: State) -> str | None:
         for e in state.get("evidence", {}).values():
@@ -384,7 +430,9 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         ev = state.get("evidence", {})
         cited = {i: ev[i] for i in v.evidence_ids if i in ev}
         # The verdict card goes out first; the panel's votes (and any confidence cap) follow it.
-        w({"type": "verdict", "verdict": v.model_dump(), "cited": [{"id": k, **{x: e[x] for x in ("kind", "source", "text")}} for k, e in cited.items()]})
+        # (Not again when the panel re-runs after the user unlocked test edits.)
+        if not state.get("allow_test_edits"):
+            w({"type": "verdict", "verdict": v.model_dump(), "cited": [{"id": k, **{x: e[x] for x in ("kind", "source", "text")}} for k, e in cited.items()]})
         size = state.get("panel_size") or settings.panel_size
         if v.category == "inconclusive":
             d = PanelDecision(outcome="skipped", reason="Nothing to review: the verdict hands off to a human.", size=0, quorum=0, valid=0)
@@ -393,7 +441,7 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         if len(members) < size:
             w({"type": "warning", "text": f"Panel size {size} asked, but only {len(members)} model families have keys."})
         w({"type": "step", "node": "panel", "text": f"Reviewer panel: {', '.join(m.name for m in members) or 'no reviewers'}"})
-        action = action_for(v, _base_url(state))
+        action = action_with_plan(state, _base_url(state))
         subject = build_subject(v, action, state.get("evidence", {}), state.get("analyst_notes"))
         results = await review(members, subject, state.get("evidence", {}))
         d = decide(results, len(members) or size)
@@ -407,8 +455,7 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         return {"panel": d.model_dump(), "verdict": capped.model_dump()}
 
     async def propose(state: State) -> dict:
-        v = Verdict(**state["verdict"])
-        p = action_for(v, _base_url(state))
+        p = action_with_plan(state, _base_url(state))
         if state.get("panel"):
             p.panel = PanelDecision(**state["panel"])
         return {"proposal": p.model_dump()}
@@ -421,13 +468,28 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         if d.choice not in p["options"]:
             d = Decision(choice="reject", note=f"invalid choice '{d.choice}'")
         w({"type": "decision", "choice": d.choice, "note": d.note})
-        return {"decision": d.model_dump()}
+        out: dict = {"decision": d.model_dump()}
+        if d.choice == "allow_test_edits":
+            out["allow_test_edits"] = True
+        if d.choice == "approve" and p["kind"] == "fix_plan":
+            out.update(fix_started_at=time.time(), attempts=[], fix_status=None, policy_tries=0)
+        return out
+
+    def route_approval(state: State) -> str:
+        d, p = state.get("decision") or {}, state["proposal"]
+        if d.get("choice") == "allow_test_edits":
+            return "planner"
+        if d.get("choice") == "approve" and p["kind"] == "fix_plan":
+            return "fixer"
+        return "execute"
 
     async def execute(state: State) -> dict:
         """Placeholder until the executor lands (rerun, sandbox fix loop). Says so instead of ending silently."""
         w = get_stream_writer()
         d, p = state.get("decision") or {}, state["proposal"]
-        if d.get("choice") in ("reject", "fix_manually", "acknowledge"):
+        if d.get("choice") == "fix_manually":
+            w({"type": "done", "text": "Handed over: the diagnosis above is yours to fix. Job closed."})
+        elif d.get("choice") in ("reject", "acknowledge"):
             w({"type": "done", "text": "Nothing to execute. Job closed."})
         else:
             w({"type": "warning", "text": f"Approved '{p['title']}', but the executor for '{p['kind']}' is not built yet. Nothing was changed."})
@@ -448,6 +510,9 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         ("execute", execute),
     ]:
         g.add_node(name, fn)
+    fx = make_fix_nodes(_main, _tokens)
+    for name in ("planner", "fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish"):
+        g.add_node(name, fx[name])
     g.add_edge(START, "intake")
     g.add_edge("intake", "log_analyst")
     g.add_edge("intake", "repo_mapper")
@@ -455,9 +520,19 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
     g.add_conditional_edges("investigator", route_investigator, ["tools", "verdict"])
     g.add_edge("tools", "investigator")
     g.add_edge("verdict", "gate")
-    g.add_conditional_edges("gate", route_gate, ["verdict", "panel"])
+    g.add_conditional_edges("gate", route_gate, ["verdict", "planner", "panel"])
+    g.add_edge("planner", "panel")
     g.add_edge("panel", "propose")
     g.add_edge("propose", "approval")
-    g.add_edge("approval", "execute")
+    g.add_conditional_edges("approval", route_approval, ["execute", "planner", "fixer"])
     g.add_edge("execute", END)
+    # Fix loop
+    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge"])
+    g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
+    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "finish"])
+    g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
+    g.add_edge("wait_ci", "judge")
+    g.add_conditional_edges("judge", fx["route_judge"], ["fixer", "review_patch", "finish"])
+    g.add_edge("review_patch", "finish")
+    g.add_edge("finish", END)
     return g.compile(checkpointer=checkpointer)

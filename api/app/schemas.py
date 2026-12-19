@@ -30,7 +30,7 @@ class Verdict(BaseModel):
     )
 
 
-ActionKind = Literal["fix_plan", "rerun", "report", "choose_test_fix"]
+ActionKind = Literal["fix_plan", "rerun", "report", "choose_test_fix", "patch"]
 
 
 class FileChange(BaseModel):
@@ -49,6 +49,34 @@ class PatchCheck(BaseModel):
     needs_approval: list[str] = Field(default_factory=list)
 
 
+class Edit(BaseModel):
+    """One find-and-replace edit the fixer proposes. Code applies it; the model never writes."""
+
+    path: str = Field(description="Repo-relative path, e.g. pkg/calc.py")
+    old: str = Field(description="Exact text to replace, copied from the file; it must occur exactly once. Empty = create a new file")
+    new: str = Field(description="Replacement text")
+    reason: str = Field(description="Why this edit fixes the failure, one sentence")
+
+
+class FixPlan(BaseModel):
+    """The fix plan a human approves. The fixer must follow it; code checks the files it touches."""
+
+    summary: str = Field(description="One or two sentences: what will change and why it fixes the failure")
+    steps: list[str] = Field(description="Short concrete steps, in order")
+    files: list[str] = Field(description="Repo-relative paths the patch will change; nothing else")
+    risks: str = Field(default="", description="What could go wrong, one sentence")
+
+
+class FixProposal(BaseModel):
+    """The fixer's structured output for one attempt."""
+
+    edits: list[Edit] = Field(default_factory=list)
+    need_files: list[str] = Field(
+        default_factory=list, description="Up to 3 more repo paths to read before editing (one extra round only)"
+    )
+    note: str = Field(default="", description="One sentence on what this attempt changes")
+
+
 class ProposedAction(BaseModel):
     """What the agent wants to do next. Code builds this from the verdict; a human approves it."""
 
@@ -57,6 +85,8 @@ class ProposedAction(BaseModel):
     detail: str
     options: list[str] = Field(default_factory=lambda: ["approve", "reject"])
     panel: "PanelDecision | None" = None  # the reviewer panel's read, shown on the approval card
+    plan: FixPlan | None = None  # fix_plan: the plan the human approves; the fixer must follow it
+    diff: str | None = None  # patch: the applied diff the human approves
 
 
 class PanelVote(BaseModel):
