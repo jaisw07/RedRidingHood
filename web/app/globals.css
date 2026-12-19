@@ -47,3 +47,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Flowchart states */
+.node-active { box-shadow: 0 0 0 1px var(--cyan), 0 0 18px #22e5ff44; animation: node-pulse 1.6s ease-in-out infinite; }
+.node-waiting { box-shadow: 0 0 18px #fcd34d33; animation: node-pulse 2.2s ease-in-out infinite; }
+@keyframes node-pulse { 50% { box-shadow: 0 0 0 1px var(--cyan), 0 0 30px #22e5ff66; } }
+.edge-live {
+  background: repeating-linear-gradient(to bottom, var(--cyan) 0 4px, transparent 4px 8px);
+  background-size: 100% 16px;
+  animation: edge-flow 0.6s linear infinite;
+}
+@keyframes edge-flow { to { background-position: 0 16px; } }
+
+/* Readability: a bit larger base text, comfortable line height */
+html { font-size: 17px; }
+body { line-height: 1.55; }

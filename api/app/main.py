@@ -1,15 +1,40 @@
-from fastapi import FastAPI
+import asyncio
+import os
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.github import ToolError, parse_run_url
+from app.jobs import TERMINAL, jobs, sse
+from app.mcp_server import mcp
+from app.panel import ROSTER, host_keys, pick_members
 
-app = FastAPI(title="RedRidingHood API")
+mcp_http = mcp.http_app(path="/")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await jobs.start()
+    async with mcp_http.lifespan(app):
+        yield
+    await jobs.stop_all()
+
+
+app = FastAPI(title="RedRidingHood API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Same read-only tools for any external MCP client (streamable HTTP).
+app.mount("/mcp", mcp_http)
 
 
 @app.get("/health")
@@ -20,4 +45,124 @@ def health() -> dict:
         "gemini": settings.gemini_api_key is not None,
         "db": settings.database_url is not None,
         "langfuse": settings.langfuse_public_key is not None,
+        "main_model": settings.main_model,
+        "panel": [m.name for m in pick_members(ROSTER, 5, set(host_keys()))],
     }
+
+
+# ------------------------------------------------------------------ jobs
+
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+def _rate_limit(ip: str) -> None:
+    q, now = _hits[ip], time.time()
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= settings.jobs_per_ip_per_hour:
+        raise HTTPException(429, f"limit is {settings.jobs_per_ip_per_hour} jobs per hour per IP")
+    q.append(now)
+
+
+def _ip(req: Request) -> str:
+    fwd = req.headers.get("x-forwarded-for")
+    return fwd.split(",")[0].strip() if fwd else (req.client.host if req.client else "?")
+
+
+class StartJob(BaseModel):
+    run_url: str
+    panel_size: int | None = Field(default=None, ge=1, le=5)
+
+
+class Resume(BaseModel):
+    choice: str
+    note: str | None = None
+
+
+@app.post("/jobs")
+async def start_job(body: StartJob, req: Request) -> dict:
+    try:
+        parse_run_url(body.run_url)
+    except ToolError as e:
+        raise HTTPException(422, e.message) from e
+    _rate_limit(_ip(req))
+    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size)
+    return {"job_id": job_id}
+
+
+async def _job_or_404(job_id: str) -> dict:
+    job = await jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "no such job")
+    return job
+
+
+@app.get("/jobs/{job_id}")
+async def get_job(job_id: str, after: int = 0) -> dict:
+    """Polling fallback: job status plus events after a sequence number."""
+    job = await _job_or_404(job_id)
+    return {**job, "events": await jobs.events_after(job_id, after)}
+
+
+@app.get("/jobs/{job_id}/events")
+async def job_events(job_id: str, req: Request, after: int = 0):
+    """SSE stream. Reconnect-safe: resumes after ?after= or the Last-Event-ID header."""
+    await _job_or_404(job_id)
+    last = int(req.headers.get("last-event-id") or after or 0)
+
+    async def gen():
+        nonlocal last
+        yield "retry: 2000\n\n"
+        beat = time.time()
+        while True:
+            if await req.is_disconnected():
+                return
+            evs = await jobs.events_after(job_id, last)
+            for e in evs:
+                last = e["seq"]
+                beat = time.time()
+                yield sse(e)
+            job = await jobs.get(job_id)
+            if not evs and job and job["status"] in TERMINAL:
+                yield sse({"type": "end", "status": job["status"]})
+                return
+            if not evs:
+                await jobs.wait(job_id, 5.0)
+                if time.time() - beat >= 5 and not (await jobs.events_after(job_id, last, 1)):
+                    beat = time.time()
+                    # Heartbeat so the UI never looks hung (not stored).
+                    yield sse({"type": "heartbeat", "status": job["status"] if job else "?", "ts": time.time()})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/jobs/{job_id}/resume")
+async def resume_job(job_id: str, body: Resume) -> dict:
+    job = await _job_or_404(job_id)
+    if job["status"] != "waiting_approval":
+        raise HTTPException(409, f"job is {job['status']}, not waiting for approval")
+    try:
+        await jobs.resume(job_id, body.model_dump())
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}
+
+
+@app.post("/jobs/{job_id}/stop")
+async def stop_job(job_id: str) -> dict:
+    job = await _job_or_404(job_id)
+    if job["status"] in TERMINAL:
+        return {"ok": True, "status": job["status"]}
+    await jobs.stop(job_id)
+    return {"ok": True, "status": "stopped"}
+
+
+if __name__ == "__main__":  # local dev on Windows: psycopg async needs a selector loop
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8000"))))
+    asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)

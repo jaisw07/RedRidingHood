@@ -39,7 +39,7 @@ default = { features = ["dev"], solve-group = "main" }
 prod = { features = [], solve-group = "main" }
 
 [tasks]
-api = { cmd = "uvicorn app.main:app --reload --port 8000", cwd = "api" }
+api = { cmd = "python -m app.main", cwd = "api" }
 test = { cmd = "pytest -q", cwd = "api" }
 lint = "ruff check api evals"
 web-install = { cmd = "npm install", cwd = "web" }

@@ -14,5 +14,16 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: bash scripts/install.sh
+      - name: Restore pricing table cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/wolfpack
+          key: wolfpack-rounding-${{ github.head_ref || github.ref_name }}-${{ hashFiles('wolfpack/pricing.py') }}
       - name: Run tests
         run: python -m pytest -q
+      - name: Save pricing table cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/wolfpack
+          key: wolfpack-rounding-${{ github.head_ref || github.ref_name }}-${{ hashFiles('wolfpack/pricing.py') }}
