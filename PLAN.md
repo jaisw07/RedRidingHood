@@ -315,7 +315,7 @@ Keep the face cam visible the whole time. **Keep a log of one AI-generated bug w
 - [x] **Hover sound** (20 Dec night): a faint high tick (`hover` blip) when the mouse moves onto a button, link or radio; throttled to one per 60 ms; skipped for touch and `data-silent`.
 - [x] **BYO keys** (20 Dec night, `app/byok.py`, `tests/test_byok.py`): Settings popover → "Your own keys" (Gemini, Groq, OpenRouter, Cerebras). The browser keeps them in React state only (not localStorage) and sends them with `POST /jobs` and every `/resume`. The API takes them as `SecretStr`, and they ride in a **context variable** for that one background run, not in run config, graph state, the checkpointer or the event log. `host_keys()` and the Gemini factory prefer them over the server's. A run resumed without keys (refresh, restart) falls back to server keys. Checked locally: a fake Gemini key made every Gemini call fail, and the key appeared in no log, event or checkpoint row.
 - [ ] **Research for later**: review CodeRabbit and similar CI/PR debugging tools to find features worth adding to RedRidingHood's debugging. After submission unless it is quick.
-- [ ] Vercel function duration limit on our plan (confirms the background-job design)
+- [x] Vercel function duration limit (20 Dec night): **does not apply**. The web app has no route handlers or server actions; the browser calls the Railway API directly, SSE included, and jobs run on Railway detached from any request. Vercel only serves pages.
 
 ## 21. Environment (pixi)
 

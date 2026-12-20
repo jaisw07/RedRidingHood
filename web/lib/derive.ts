@@ -145,6 +145,11 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
     nodes.push(n);
     if (MOVES.has(ev.type)) current = n;
     if (ev.type === "decision") afterDecision = true;
+    // A failed rerun sends the agent back to investigate: that is diagnosis again, not executor work.
+    if (ev.type === "rerun_result" && !ev.passed) {
+      afterDecision = false;
+      rounds = 0;
+    }
     if (ev.type === "tool_call" && n === "tools") toolCalls++;
     if (ev.type === "tool_result") evidence += ev.evidence.length;
     if (ev.type === "step" && ev.node === "investigator") rounds++;
