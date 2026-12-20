@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 /**
- * All sound is synthesized with Web Audio: no files, no licenses.
- * A low wind + drone bed, and short blips for events. The browser only allows
+ * Background: a looped ambient track (public/audio/ambient.mp3), played quiet and low-passed into a hum.
+ * Blips for events are synthesized with Web Audio. The browser only allows
  * audio after a user gesture, so nothing plays until unlock() runs from a click.
  */
 export type Blip = "click" | "tick" | "approve" | "reject" | "pass" | "fail" | "needs" | "verdict";
@@ -21,60 +21,32 @@ interface Sound {
 
 const Ctx = createContext<Sound | null>(null);
 const KEY = "rrh-sound";
-const BED = 0.12; // ambient bed level, relative to master
+const BED = 0.14; // the track is loud (RMS about -17 dBFS); this puts it near -38 dBFS at default volume
+const BED_LOWPASS_HZ = 1600; // takes the edge off: a hum, not music in your face
+const BED_FADE_S = 6;
+const TRACK = "/audio/ambient.mp3";
 const FX = 0.5; // blips level, relative to master
 
-type Nodes = { ctx: AudioContext; master: GainNode; bed: GainNode; fx: GainNode };
+type Nodes = { ctx: AudioContext; master: GainNode; bed: GainNode; fx: GainNode; track?: HTMLAudioElement };
 
-function brownNoise(ctx: AudioContext, seconds = 4): AudioBuffer {
-  const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < d.length; i++) {
-    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-    d[i] = last * 3.5;
-  }
-  return buf;
-}
-
-/** Wind: brown noise through a band-pass whose centre drifts slowly. Drone: two low detuned sines. */
-function startBed(n: Nodes) {
+/** The ambient track, looped, through a gentle low-pass, fading in. Streams: no full decode up front. */
+function startBed(n: Nodes): HTMLAudioElement {
   const { ctx, bed } = n;
-  const noise = ctx.createBufferSource();
-  noise.buffer = brownNoise(ctx);
-  noise.loop = true;
-  const band = ctx.createBiquadFilter();
-  band.type = "bandpass";
-  band.frequency.value = 420;
-  band.Q.value = 0.8;
-  const lfo = ctx.createOscillator();
-  lfo.frequency.value = 0.07;
-  const lfoAmt = ctx.createGain();
-  lfoAmt.gain.value = 260;
-  lfo.connect(lfoAmt).connect(band.frequency);
-  const gust = ctx.createOscillator(); // slow swell in loudness
-  gust.frequency.value = 0.045;
-  const gustAmt = ctx.createGain();
-  gustAmt.gain.value = 0.35;
-  const windGain = ctx.createGain();
-  windGain.gain.value = 0.65;
-  gust.connect(gustAmt).connect(windGain.gain);
-  noise.connect(band).connect(windGain).connect(bed);
-
-  const low = ctx.createBiquadFilter();
-  low.type = "lowpass";
-  low.frequency.value = 240;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.22;
-  for (const f of [55, 55.4, 82.4]) {
-    const o = ctx.createOscillator();
-    o.type = f > 80 ? "sine" : "triangle";
-    o.frequency.value = f;
-    o.connect(low);
-    o.start();
-  }
-  low.connect(droneGain).connect(bed);
-  for (const s of [noise, lfo, gust]) s.start();
+  const el = new Audio(TRACK);
+  el.loop = true;
+  el.preload = "auto";
+  el.crossOrigin = "anonymous";
+  const src = ctx.createMediaElementSource(el);
+  const soften = ctx.createBiquadFilter();
+  soften.type = "lowpass";
+  soften.frequency.value = BED_LOWPASS_HZ;
+  soften.Q.value = 0.5;
+  const fade = ctx.createGain();
+  fade.gain.setValueAtTime(0, ctx.currentTime);
+  fade.gain.linearRampToValueAtTime(1, ctx.currentTime + BED_FADE_S);
+  src.connect(soften).connect(fade).connect(bed);
+  void el.play().catch(() => {}); // blocked until a gesture; unlock() runs from one
+  return el;
 }
 
 /** One enveloped note. */
@@ -155,6 +127,7 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
   const unlock = useCallback(() => {
     if (nodes.current) {
       void nodes.current.ctx.resume();
+      void nodes.current.track?.play().catch(() => {});
       return;
     }
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -170,7 +143,7 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     fx.gain.value = FX;
     fx.connect(master);
     nodes.current = { ctx, master, bed, fx };
-    startBed(nodes.current);
+    nodes.current.track = startBed(nodes.current);
     void ctx.resume();
     setUnlocked(true);
   }, []);
