@@ -117,6 +117,7 @@ export interface Derived {
   rounds: number;
   attempts: number; // fix attempts started
   fixing: boolean; // the job went down the fix loop (vs rerun/report)
+  nodes: NodeId[]; // the node each event belongs to, parallel to the events array
 }
 
 export function derive(events: JobEvent[], status: JobStatus | null): Derived {
@@ -128,8 +129,12 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
   let rounds = 0;
   let seen = false;
   let attempts = 0;
+  const nodes: NodeId[] = [];
   for (const ev of events) {
-    if (ev.type === "status" || ev.type === "heartbeat" || ev.type === "end") continue;
+    if (ev.type === "status" || ev.type === "heartbeat" || ev.type === "end") {
+      nodes.push(current);
+      continue;
+    }
     seen = true;
     let n: NodeId = nodeOf(ev, current);
     // After your first decision, anything that isn't a fix-loop node is the executor's work.
@@ -137,6 +142,7 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
     if (!byNode[n]) n = current; // an unknown step node name
     if (ev.type === "stopped" || ev.type === "error" || ev.type === "mode" || ev.type === "pause_requested") n = current;
     byNode[n].push(ev);
+    nodes.push(n);
     if (MOVES.has(ev.type)) current = n;
     if (ev.type === "decision") afterDecision = true;
     if (ev.type === "tool_call" && n === "tools") toolCalls++;
@@ -190,5 +196,5 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
     if (state[current] === "done" || state[current] === "active") state[current] = "fail";
   }
   const fixing = ["fixer", "policy", "sandbox", "review_patch", "finish"].some((k) => byNode[k as NodeId].length > 0);
-  return { byNode, state, current: seen ? current : null, toolCalls, evidence, rounds, attempts, fixing };
+  return { byNode, state, current: seen ? current : null, toolCalls, evidence, rounds, attempts, fixing, nodes };
 }

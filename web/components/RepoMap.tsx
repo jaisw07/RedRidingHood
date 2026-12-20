@@ -13,11 +13,11 @@ function loadMermaid() {
       securityLevel: "strict", // node labels come from repo paths: untrusted
       theme: "base",
       themeVariables: {
-        background: "#050507",
-        primaryColor: "#0d0b0f",
-        primaryTextColor: "#ede6dc",
-        primaryBorderColor: "#22e5ff",
-        lineColor: "#8b8189",
+        background: "#0e1311",
+        primaryColor: "#141a17",
+        primaryTextColor: "#efe7da",
+        primaryBorderColor: "#8fbf8a",
+        lineColor: "#9aa69f",
         fontFamily: "ui-monospace, monospace",
         fontSize: "13px",
       },
@@ -35,7 +35,7 @@ function withSuspects(chart: string, ids: Record<string, string>, suspects: stri
     for (const [path, id] of Object.entries(ids)) if (path === s || path.endsWith("/" + s)) hit.add(id);
   }
   if (!hit.size) return chart;
-  return `${chart}\n  classDef suspect stroke:#ff2b4a,stroke-width:3px,color:#ff2b4a\n${[...hit]
+  return `${chart}\n  classDef suspect stroke:#f0445b,stroke-width:3px,color:#f0445b\n${[...hit]
     .map((id) => `  class ${id} suspect`)
     .join("\n")}`;
 }
@@ -65,7 +65,7 @@ export function RepoMapCard({ map, suspects = [] }: { map: RepoMap; suspects?: s
   return (
     <Panel>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs uppercase tracking-widest text-fog">repo map</span>
+        <span className="text-sm font-semibold text-fog">Repo map</span>
         <span className="font-mono text-sm text-bone">
           {map.repo}@{map.sha.slice(0, 7)}
         </span>
@@ -75,23 +75,23 @@ export function RepoMapCard({ map, suspects = [] }: { map: RepoMap; suspects?: s
         </span>
       </div>
       {map.notes.map((n) => (
-        <div key={n} className="mt-1 text-xs text-amber-200">
+        <div key={n} className="mt-1 text-xs text-lantern">
           {n}
         </div>
       ))}
-      <div className="mt-3 text-xs uppercase tracking-widest text-fog">
+      <div className="mt-3 text-sm font-semibold text-fog">
         nav.md <span className="normal-case tracking-normal">({map.nav_source})</span>
       </div>
       <div className="mt-1 whitespace-pre-wrap text-sm text-bone/95">{map.nav}</div>
       {chart ? (
         <>
-          <div className="mt-3 text-xs uppercase tracking-widest text-fog">
-            import graph{" "}
+          <div className="mt-3 text-sm font-semibold text-fog">
+            Import graph{" "}
             <span className="normal-case tracking-normal">
               (A → B: A imports B; dashed = tests{suspects.length ? "; red = suspect files from the verdict" : ""})
             </span>
           </div>
-          <div className="mt-2 border border-fog/20 bg-void/70 p-2">
+          <div className="mt-2 rounded-md border border-line bg-void p-2">
             <Chart chart={chart} />
           </div>
         </>

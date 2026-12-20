@@ -1,64 +1,74 @@
 @import "tailwindcss";
 
-/* Theme tokens: PLAN.md §22. Black base, blood red, bone white, cyan for live/pass. */
+/* Theme tokens: "night woods". Pine-ink base, hood red for brand and failure,
+   moonlight for live, lantern for "needs you", moss for pass (always with an icon). */
 :root {
-  --void: #050507;
-  --night: #0d0b0f;
-  --ash: #1a1519;
-  --blood: #d10a2e;
-  --ember: #ff2b4a;
-  --bone: #ede6dc;
-  --fog: #8b8189;
-  --cyan: #22e5ff;
+  --void: #0e1311;
+  --night: #141a17;
+  --ash: #1e2621;
+  --line: #2a3430;
+  --blood: #c8102e;
+  --ember: #f0445b;
+  --bone: #efe7da;
+  --fog: #9aa69f;
+  --moon: #cfe0ff;
+  --lantern: #f2b544;
+  --moss: #8fbf8a;
 }
 
 @theme inline {
   --color-void: var(--void);
   --color-night: var(--night);
   --color-ash: var(--ash);
+  --color-line: var(--line);
   --color-blood: var(--blood);
   --color-ember: var(--ember);
   --color-bone: var(--bone);
   --color-fog: var(--fog);
-  --color-cyan: var(--cyan);
+  --color-moon: var(--moon);
+  --color-lantern: var(--lantern);
+  --color-moss: var(--moss);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-code);
   --font-logo: var(--font-logo);
 }
 
+html { font-size: 17px; }
+
 body {
-  background: radial-gradient(ellipse at top, #1a0308 0%, var(--void) 60%);
+  background:
+    radial-gradient(60rem 30rem at 85% -8rem, #1c2a35 0%, transparent 70%),
+    var(--void);
   color: var(--bone);
   font-family: var(--font-ui), sans-serif;
+  line-height: 1.6;
 }
 
-.glow-red { text-shadow: 0 0 8px var(--blood), 0 0 24px #d10a2e66; }
-.glow-cyan { text-shadow: 0 0 8px var(--cyan), 0 0 20px #22e5ff55; }
+:focus-visible { outline: 2px solid var(--moon); outline-offset: 2px; }
 
-/* Scanlines overlay */
-.scanlines::after {
-  content: "";
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  background: repeating-linear-gradient(to bottom, transparent 0 2px, #00000040 2px 3px);
-}
+::selection { background: #c8102e66; }
+
+/* Thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* Flowchart states */
-.node-active { box-shadow: 0 0 0 1px var(--cyan), 0 0 18px #22e5ff44; animation: node-pulse 1.6s ease-in-out infinite; }
-.node-waiting { box-shadow: 0 0 18px #fcd34d33; animation: node-pulse 2.2s ease-in-out infinite; }
-@keyframes node-pulse { 50% { box-shadow: 0 0 0 1px var(--cyan), 0 0 30px #22e5ff66; } }
-.edge-live {
-  background: repeating-linear-gradient(to bottom, var(--cyan) 0 4px, transparent 4px 8px);
-  background-size: 100% 16px;
-  animation: edge-flow 0.6s linear infinite;
-}
-@keyframes edge-flow { to { background-position: 0 16px; } }
+/* Rail: the live step breathes */
+.rail-live { animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 4px #cfe0ff22, 0 0 14px #cfe0ff55; } }
+.rail-wait { animation: breathe-lantern 2s ease-in-out infinite; }
+@keyframes breathe-lantern { 50% { box-shadow: 0 0 0 4px #f2b54422, 0 0 14px #f2b54466; } }
 
-/* Readability: a bit larger base text, comfortable line height */
-html { font-size: 17px; }
-body { line-height: 1.55; }
+/* Trail line that runs through the rail; the walked part is lit */
+.trail-flow {
+  background: repeating-linear-gradient(to bottom, var(--moon) 0 3px, transparent 3px 7px);
+  background-size: 100% 14px;
+  animation: trail 0.7s linear infinite;
+}
+@keyframes trail { to { background-position: 0 14px; } }
+
+/* A new log section arrives */
+.section-in { animation: section-in 0.35s ease-out; }
+@keyframes section-in { from { opacity: 0; transform: translateY(6px); } }

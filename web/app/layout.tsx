@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { Chakra_Petch, JetBrains_Mono, UnifrakturCook } from "next/font/google";
+import { Atkinson_Hyperlegible_Mono, Atkinson_Hyperlegible_Next, UnifrakturCook } from "next/font/google";
+import { Header } from "@/components/Header";
+import { SettingsProvider } from "@/lib/settings";
 import "./globals.css";
 
-const ui = Chakra_Petch({ variable: "--font-ui", subsets: ["latin"], weight: ["400", "500", "700"] });
-const mono = JetBrains_Mono({ variable: "--font-code", subsets: ["latin"] });
+const ui = Atkinson_Hyperlegible_Next({ variable: "--font-ui", subsets: ["latin"], adjustFontFallback: false });
+const mono = Atkinson_Hyperlegible_Mono({ variable: "--font-code", subsets: ["latin"], adjustFontFallback: false });
 const logo = UnifrakturCook({ variable: "--font-logo", subsets: ["latin"], weight: "700" });
 
 export const metadata: Metadata = {
@@ -14,7 +16,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${ui.variable} ${mono.variable} ${logo.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="flex h-full flex-col">
+        <SettingsProvider>
+          <Header />
+          {children}
+        </SettingsProvider>
+      </body>
     </html>
   );
 }
