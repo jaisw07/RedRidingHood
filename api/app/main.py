@@ -11,10 +11,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
-from app.github import ToolError, parse_run_url
+from app.github import GitHub, ToolError, parse_run_url
 from app.jobs import TERMINAL, jobs, sse
 from app.mcp_server import mcp
 from app.panel import ROSTER, host_keys, pick_members
+from app.precheck import precheck
 
 mcp_http = mcp.http_app(path="/")
 
@@ -120,12 +121,29 @@ class Resume(BaseModel):
 @app.post("/jobs")
 async def start_job(body: StartJob, req: Request) -> dict:
     try:
-        parse_run_url(body.run_url)
+        ref = parse_run_url(body.run_url)
     except ToolError as e:
         raise HTTPException(422, e.message) from e
+    await _precheck(ref)
     _rate_limit(_ip(req))
     job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode)
     return {"job_id": job_id}
+
+
+async def _precheck(ref) -> None:
+    """Refuse a run with nothing to hunt (green, unfinished, skipped) before any model call."""
+    gh = GitHub()
+    try:
+        run = await gh.run(ref)
+    except ToolError as e:
+        if e.code == "NOT_FOUND":
+            raise HTTPException(422, "Can't find that run. Is the repo public and the URL right?") from e
+        return  # GitHub flaky or rate-limited: let the job start, the agent handles it
+    finally:
+        await gh.aclose()
+    stop = precheck(run)
+    if stop:
+        raise HTTPException(422, stop[1])
 
 
 async def _job_or_404(job_id: str) -> dict:

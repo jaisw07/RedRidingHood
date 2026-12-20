@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
 /** Recent live hunts, kept in localStorage so leaving a job page never loses the way back. */
 export interface SavedHunt {
   id: string;
@@ -35,4 +39,36 @@ export function forgetHunt(id: string) {
   } catch {
     /* ignore */
   }
+}
+
+export type HuntStatus = "queued" | "running" | "waiting_approval" | "done" | "failed" | "stopped" | "gone";
+
+/** Saved hunts plus their server status. `refreshKey` refetches (the header passes the path). */
+export function useHunts(api: string, refreshKey?: string) {
+  const [hunts, setHunts] = useState<SavedHunt[]>([]);
+  const [status, setStatus] = useState<Record<string, HuntStatus>>({});
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const xs = loadHunts();
+    queueMicrotask(() => {
+      setHunts(xs);
+      setLoaded(true);
+    });
+    xs.forEach(async (h) => {
+      try {
+        const r = await fetch(`${api}/jobs/${h.id}?after=999999`);
+        const st = r.status === 404 ? "gone" : r.ok ? ((await r.json()).status as HuntStatus) : null;
+        if (st) setStatus((s) => ({ ...s, [h.id]: st }));
+      } catch {
+        /* API asleep: show the hunt without a status */
+      }
+    });
+  }, [api, refreshKey]);
+
+  const forget = (id: string) => {
+    forgetHunt(id);
+    setHunts((xs) => xs.filter((x) => x.id !== id));
+  };
+  return { hunts, status, loaded, forget };
 }

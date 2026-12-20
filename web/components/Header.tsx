@@ -4,10 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SoundToggle } from "@/components/SoundToggle";
+import { useHunts } from "@/lib/hunts";
 import { useSettings } from "@/lib/settings";
+import { API } from "@/lib/useJob";
 
 const NAV = [
   { href: "/hunt", label: "Hunt" },
+  { href: "/hunts", label: "Your hunts" },
   { href: "/how", label: "How it works" },
 ];
 
@@ -16,6 +19,8 @@ export const HOME_EVENT = "rrh:home";
 
 export function Header() {
   const path = usePathname();
+  const { hunts, status } = useHunts(API, path); // refetched on each page change
+  const waiting = hunts.filter((h) => status[h.id] === "waiting_approval").length;
   if (path === "/") return null; // the landing page has its own chrome
   const goHome = () => {
     if (path === "/hunt") window.dispatchEvent(new Event(HOME_EVENT));
@@ -37,6 +42,14 @@ export function Header() {
               className={`relative py-1 transition-colors ${on ? "text-bone" : "text-fog hover:text-bone"}`}
             >
               {n.label}
+              {n.href === "/hunts" && waiting > 0 && (
+                <span
+                  className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-lantern px-1.5 text-xs font-semibold text-void"
+                  title={`${waiting} waiting for your call`}
+                >
+                  {waiting}
+                </span>
+              )}
               {on && <span className="absolute -bottom-[13px] left-0 right-0 h-0.5 bg-blood" />}
             </Link>
           );

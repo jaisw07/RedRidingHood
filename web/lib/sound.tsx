@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
  * Blips for events are synthesized with Web Audio. The browser only allows
  * audio after a user gesture, so nothing plays until unlock() runs from a click.
  */
-export type Blip = "click" | "tick" | "approve" | "reject" | "pass" | "fail" | "needs" | "verdict";
+export type Blip = "click" | "hover" | "tick" | "approve" | "reject" | "pass" | "fail" | "needs" | "verdict";
 
 interface Sound {
   muted: boolean;
@@ -67,6 +67,7 @@ function note(n: Nodes, freq: number, at: number, dur: number, type: OscillatorT
 
 const BLIPS: Record<Blip, (n: Nodes, t: number) => void> = {
   click: (n, t) => note(n, 1400, t, 0.045, "sine", 0.25, 900),
+  hover: (n, t) => note(n, 2600, t, 0.018, "triangle", 0.07, 2000), // a faint clicky tick
   tick: (n, t) => note(n, 2200, t, 0.03, "triangle", 0.12),
   approve: (n, t) => {
     note(n, 523.25, t, 0.16, "triangle", 0.5);
@@ -177,6 +178,25 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
+  }, [play]);
+
+  // A faint tick when the pointer moves onto a button or link (mouse only, not touch).
+  useEffect(() => {
+    let last: Element | null = null;
+    let at = 0;
+    const onOver = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      const el = (e.target as HTMLElement | null)?.closest("button:not(:disabled), a[href], [role=radio]") ?? null;
+      if (el === last) return;
+      last = el;
+      if (!el || el.hasAttribute("data-silent")) return;
+      const now = performance.now();
+      if (now - at < 60) return; // sweeping across a row stays a soft patter, not a buzz
+      at = now;
+      play("hover");
+    };
+    document.addEventListener("pointerover", onOver);
+    return () => document.removeEventListener("pointerover", onOver);
   }, [play]);
 
   return (

@@ -95,8 +95,8 @@ function ModelErrorNote({ code }: { code: string }) {
       <div className="text-bone/90">{m.hint}</div>
       {code === "RATE_LIMITED" && (
         // A full load, so /hunt opens fresh on its home view with Replay picked.
-        <a href="/hunt?mode=replay" className="mt-1 inline-block text-moon underline underline-offset-2 hover:text-bone">
-          Watch it in Replay
+        <a href="/hunt#staged" className="mt-1 inline-block text-moon underline underline-offset-2 hover:text-bone">
+          Watch a recorded hunt
         </a>
       )}
     </div>
