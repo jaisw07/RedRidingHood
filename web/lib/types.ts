@@ -21,6 +21,8 @@ export interface Verdict {
   suspect_files: string[];
   missing_evidence: string[];
   injection_noted: boolean;
+  /** Set by code when the model failed: RATE_LIMITED | TIMEOUT | MODEL_ERROR. */
+  error_code?: string | null;
 }
 
 export interface Evidence {

@@ -28,6 +28,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
 from app.config import settings
+from app.errors import error_info, model_error_verdict
 from app.executor import Sandbox
 from app.fixer import make_fix_nodes
 from app.gates import action_for, check_verdict, downgrade
@@ -64,6 +65,7 @@ class State(TypedDict, total=False):
     verdict: dict
     gate_errors: list[str]
     gate_tries: int
+    model_error: dict  # app.errors.error_info, set when the investigator's model call failed
     panel: dict
     proposal: dict
     decision: dict
@@ -370,9 +372,18 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         model = _main(tools if steps < settings.max_agent_steps else None)
         try:
             msg = await model.ainvoke([SystemMessage(SYSTEM), HumanMessage(context), *state["messages"]])
-        except Exception as e:  # noqa: BLE001
-            w({"type": "warning", "text": f"investigator model failed: {type(e).__name__}. Moving to a verdict with what we have."})
-            return {"messages": [AIMessage(content=f"(model error: {type(e).__name__})")], "steps": settings.max_agent_steps}
+        except Exception as e:  # noqa: BLE001  # 429/timeout/bad output must end inconclusive, not crash
+            info = error_info(e)
+            text = {
+                "RATE_LIMITED": "The model's quota ran out (429). Ending with an inconclusive verdict.",
+                "TIMEOUT": "The model timed out. Moving to a verdict with what we have.",
+            }.get(info["code"], f"Investigator model failed ({type(e).__name__}). Moving to a verdict with what we have.")
+            w({"type": "warning", "code": info["code"], "text": text})
+            return {
+                "messages": [AIMessage(content=f"(model error: {info['code']})")],
+                "steps": settings.max_agent_steps,
+                "model_error": info,
+            }
         if msg.content and not msg.tool_calls:
             w({"type": "thought", "text": msg.text})
         return {"messages": [msg], "steps": steps + 1, "tokens": _tokens(msg)}
@@ -411,21 +422,18 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         if state.get("gate_errors"):
             ask += "\n\nYour previous verdict was REJECTED by the evidence gate:\n- " + "\n- ".join(state["gate_errors"])
             ask += "\nFix the citations, or choose 'inconclusive' and list what is missing."
+        if (state.get("model_error") or {}).get("code") == "RATE_LIMITED":
+            # Out of quota: a second call would only 429 again, so skip it.
+            v = model_error_verdict(state["model_error"])
+            return {"verdict": v.model_dump(), "tokens": 0}
         try:
             res = await _main(schema=Verdict).ainvoke([SystemMessage(SYSTEM), *state["messages"], HumanMessage(ask)])
             v: Verdict | None = res["parsed"]
             toks = _tokens(res["raw"])
             if v is None:
                 raise ValueError(f"unparseable verdict: {res.get('parsing_error')}")
-        except Exception as e:  # noqa: BLE001
-            v = Verdict(
-                category="inconclusive",
-                confidence="low",
-                summary="The model failed before giving a verdict.",
-                root_cause="unknown",
-                evidence_ids=[],
-                missing_evidence=[f"model error: {type(e).__name__}: {str(e)[:160]}"],
-            )
+        except Exception as e:  # noqa: BLE001  # typed, plain inconclusive verdict (app.errors)
+            v = model_error_verdict(e)
             toks = 0
         if state.get("injection"):
             v.injection_noted = True
