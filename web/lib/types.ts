@@ -52,13 +52,28 @@ export interface PatchCheck {
 export type ApprovalMode = "plan" | "each_push";
 
 export interface ProposedAction {
-  kind: "fix_plan" | "rerun" | "report" | "choose_test_fix" | "patch";
+  kind: "fix_plan" | "rerun" | "report" | "choose_test_fix" | "patch" | "paused";
   title: string;
   detail: string;
   options: string[];
   panel?: PanelDecision | null;
   plan?: FixPlan | null; // fix_plan: the plan you approve; the fixer must follow it
   diff?: string | null; // patch: the applied diff you approve
+  restore_points?: RestorePoint[]; // paused: where the sandbox branch can be reset to
+}
+
+export interface RestorePoint {
+  choice: string; // "restore_<n>"
+  n: number; // 0 = the original failing commit
+  sha: string;
+  label: string;
+}
+
+export interface RerunRun {
+  label: string;
+  conclusion: string | null;
+  run_url: string;
+  attempt: number | null;
 }
 
 export interface CiStep {
@@ -156,7 +171,19 @@ export type JobEvent = Base &
     | { type: "thought"; text: string }
     | { type: "warning"; text: string }
     | { type: "gate"; ok: boolean; text: string; errors?: string[] }
-    | { type: "verdict"; verdict: Verdict; cited: Evidence[] }
+    | { type: "verdict"; verdict: Verdict; cited: Evidence[]; crashed?: boolean }
+    | {
+        type: "rerun_result";
+        passed: boolean;
+        confidence: Confidence;
+        old_confidence: Confidence;
+        text: string;
+        evidence_id: string;
+        runs: RerunRun[];
+      }
+    | { type: "mode"; approval_mode: ApprovalMode }
+    | { type: "pause_requested"; text: string }
+    | { type: "restored"; n: number; sha: string; label: string; commit_url: string }
     | {
         type: "panel";
         decision: PanelDecision;
@@ -170,22 +197,26 @@ export type JobEvent = Base &
     | { type: "sandbox_push"; n: number; sha: string; commit_url: string; run_url: string; trigger: string }
     | {
         type: "ci_wait";
+        stage?: "rerun"; // rerun to confirm (no fix attempt, no budget)
+        label?: string;
         n: number;
-        max: number;
+        max?: number;
         run_url: string;
         status: string | null;
         elapsed_s: number;
         jobs: CiJob[];
-        budget: { time_left_s: number; tokens_left: number; attempts_left: number };
+        budget?: { time_left_s: number; tokens_left: number; attempts_left: number };
       }
     | {
         type: "ci_result";
+        stage?: "rerun";
+        label?: string;
         n: number;
         passed: boolean;
         result: string;
         run_url: string;
-        fingerprint: string | null;
-        excerpt: string | null;
+        fingerprint?: string | null;
+        excerpt?: string | null;
       }
     | {
         type: "fix_result";

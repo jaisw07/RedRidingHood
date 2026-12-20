@@ -209,7 +209,20 @@ const LABEL: Record<string, string> = {
   acknowledge: "Acknowledge",
   fix_manually: "I'll fix it myself",
   allow_test_edits: "Let the agent edit test files (this job only)",
+  rerun_now: "Rerun the real run now",
+  simulate_on_fork: "Simulate a rerun on the bot's fork",
+  rerun_myself: "I'll rerun it myself on GitHub",
+  resume: "Resume",
+  stop: "Stop",
 };
+
+function optionLabel(o: string, p: ProposedAction): string {
+  if (o === "approve" && p.kind === "fix_plan") return "Approve plan";
+  if (o === "approve" && p.kind === "patch") return "Push this patch";
+  const pt = p.restore_points?.find((x) => x.choice === o);
+  if (pt) return `↺ Restore to ${pt.n === 0 ? "the failing commit" : `attempt ${pt.n}`} and resume`;
+  return LABEL[o] ?? o;
+}
 
 export function ApprovalCard({
   proposal,
@@ -246,12 +259,12 @@ export function ApprovalCard({
                 setBusy(null);
               }}
               className={`border px-3 py-1 text-sm transition disabled:opacity-50 ${
-                o === "reject"
+                o === "reject" || o === "stop"
                   ? "border-ember text-ember hover:bg-ember/15"
                   : "border-cyan text-cyan hover:bg-cyan/15"
               }`}
             >
-              {busy === o ? "…" : o === "approve" && proposal.kind === "fix_plan" ? "Approve plan" : o === "approve" && proposal.kind === "patch" ? "Push this patch" : (LABEL[o] ?? o)}
+              {busy === o ? "…" : optionLabel(o, proposal)}
             </button>
           ))}
         </div>
@@ -394,7 +407,7 @@ export function CiWaitCard({ ev, live }: { ev: Extract<JobEvent, { type: "ci_wai
           {live ? <span className="animate-pulse">waiting for CI</span> : "CI run"}
         </span>
         <span className="font-mono text-xs text-bone">
-          attempt {ev.n} of {ev.max}
+          {ev.stage === "rerun" ? ev.label : `attempt ${ev.n} of ${ev.max}`}
         </span>
         <span className="font-mono text-xs text-fog">{mmss(ev.elapsed_s)} elapsed</span>
         <a href={ev.run_url} target="_blank" rel="noreferrer" className="font-mono text-xs text-cyan underline">
@@ -416,6 +429,7 @@ export function CiWaitCard({ ev, live }: { ev: Extract<JobEvent, { type: "ci_wai
           </div>
         ))}
       </div>
+      {ev.budget && (
       <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-xs">
         {[
           ["time left", mmss(ev.budget.time_left_s)],
@@ -428,6 +442,7 @@ export function CiWaitCard({ ev, live }: { ev: Extract<JobEvent, { type: "ci_wai
           </div>
         ))}
       </div>
+      )}
     </Panel>
   );
 }
@@ -439,7 +454,7 @@ export function CiResultCard({ ev }: { ev: Extract<JobEvent, { type: "ci_result"
         <span className={`border px-2 py-0.5 font-mono text-sm uppercase ${ev.passed ? "border-cyan text-cyan" : "border-ember text-ember"}`}>
           {ev.passed ? "CI passed" : "CI failed"}
         </span>
-        <span className="font-mono text-xs text-fog">attempt {ev.n}</span>
+        <span className="font-mono text-xs text-fog">{ev.stage === "rerun" ? ev.label : `attempt ${ev.n}`}</span>
         <a href={ev.run_url} target="_blank" rel="noreferrer" className="font-mono text-xs text-cyan underline">
           run ↗
         </a>
@@ -514,6 +529,32 @@ export function FixResultCard({ ev }: { ev: Extract<JobEvent, { type: "fix_resul
       {ev.compare_url && (
         <p className="mt-2 text-xs text-fog">We never open PRs on your repo. The link above shows the fix against your branch.</p>
       )}
+    </Panel>
+  );
+}
+
+export function RerunResultCard({ ev }: { ev: Extract<JobEvent, { type: "rerun_result" }> }) {
+  return (
+    <Panel className={ev.passed ? "border-cyan/60" : "border-ember/60"}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`border px-2 py-0.5 font-mono text-sm uppercase ${ev.passed ? "border-cyan text-cyan" : "border-ember text-ember"}`}>
+          {ev.passed ? "rerun passed" : "rerun failed"}
+        </span>
+        {ev.passed && ev.confidence !== ev.old_confidence && (
+          <span className="font-mono text-xs text-cyan">
+            confidence {ev.old_confidence} → {ev.confidence}
+          </span>
+        )}
+        <span className="font-mono text-xs text-fog">new evidence {ev.evidence_id}</span>
+      </div>
+      <p className="mt-1 text-sm text-bone/90">{ev.text}</p>
+      <div className="mt-1 flex flex-col gap-0.5 font-mono text-xs">
+        {ev.runs.map((r, i) => (
+          <a key={i} href={r.run_url} target="_blank" rel="noreferrer" className="text-cyan underline">
+            {r.label}: {r.conclusion ?? "?"} ↗
+          </a>
+        ))}
+      </div>
     </Panel>
   );
 }

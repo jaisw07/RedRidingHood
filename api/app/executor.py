@@ -8,12 +8,19 @@ the workflow has no dispatch trigger. Never to the user's repo.
 import asyncio
 import posixpath
 import time
+from datetime import datetime
 
 import httpx
 
 from app.config import settings
 from app.github import API, GitHub, ToolError
 from app.schemas import FileChange
+
+
+def _epoch(iso: str | None) -> float:
+    if not iso:
+        return 0.0
+    return datetime.fromisoformat(iso).timestamp()
 
 
 def tree_entries(changes: list[FileChange]) -> list[dict]:
@@ -127,13 +134,15 @@ class Sandbox:
         )
         return "fork_pr"
 
-    async def find_run(self, fork: str, sha: str, timeout_s: float = 120) -> dict:
-        """The Actions run for this commit (it takes a few seconds to appear)."""
+    async def find_run(self, fork: str, sha: str, timeout_s: float = 120, since: float | None = None) -> dict:
+        """The Actions run for this commit (it takes a few seconds to appear). since: epoch seconds; skip older
+        runs of the same commit (a rerun simulation reuses the failing commit, which may have old fork runs)."""
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout_s:
             runs = (await self._req("GET", f"/repos/{fork}/actions/runs", params={"head_sha": sha, "per_page": 5})).json()
-            if runs.get("workflow_runs"):
-                return runs["workflow_runs"][0]
+            fresh = [r for r in runs.get("workflow_runs") or [] if since is None or _epoch(r.get("created_at")) >= since - 5]
+            if fresh:
+                return fresh[0]
             await asyncio.sleep(5)
         raise ToolError("TIMEOUT", f"no CI run appeared for {sha[:7]} in {int(timeout_s)} s")
 
@@ -141,6 +150,40 @@ class Sandbox:
         run = (await self._req("GET", f"/repos/{fork}/actions/runs/{run_id}")).json()
         jobs = (await self._req("GET", f"/repos/{fork}/actions/runs/{run_id}/jobs")).json()["jobs"]
         return run, jobs
+
+    async def can_push(self, repo: str) -> bool:
+        """Whether the bot may rerun the real run (the user added it as a collaborator)."""
+        try:
+            r = await self._req("GET", f"/repos/{repo}")
+        except ToolError:
+            return False
+        return bool((r.json().get("permissions") or {}).get("push"))
+
+    async def rerun_failed(self, repo: str, run_id: int) -> None:
+        """Rerun only the failed jobs. On the bot's fork, or on an allowlisted repo the bot can push to."""
+        allowed = {r.lower() for r in settings.sandbox_repos}
+        if not repo.startswith(f"{self.bot}/") and not (repo.lower() in allowed and await self.can_push(repo)):
+            raise ToolError("BAD_INPUT", f"no rerun rights on {repo}")
+        await self._req("POST", f"/repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs", json={})
+
+    async def wait_run(self, repo: str, run_id: int, on_tick, *, min_attempt: int = 1,
+                       timeout_s: float | None = None, poll_s: float | None = None) -> tuple[dict, list[dict]]:
+        """Poll a run until its attempt >= min_attempt is completed. on_tick(run, jobs, elapsed_s) streams progress.
+        Cancels the run on timeout and returns conclusion 'timed_out'."""
+        timeout_s = timeout_s or settings.ci_timeout_s
+        poll_s = poll_s or settings.ci_poll_s
+        t0 = time.monotonic()
+        while True:
+            run, jobs = await self.run_status(repo, run_id)
+            elapsed = int(time.monotonic() - t0)
+            fresh = int(run.get("run_attempt") or 1) >= min_attempt
+            on_tick(run if fresh else {**run, "status": "queued"}, jobs if fresh else [], elapsed)
+            if fresh and run.get("status") == "completed":
+                return run, jobs
+            if elapsed > timeout_s:
+                await self.cancel_run(repo, run_id)
+                return {**run, "conclusion": "timed_out"}, jobs
+            await asyncio.sleep(poll_s)
 
     async def cancel_run(self, fork: str, run_id: int) -> None:
         await self._req("POST", f"/repos/{fork}/actions/runs/{run_id}/cancel", ok=(409,))

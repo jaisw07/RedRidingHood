@@ -190,6 +190,29 @@ async def resume_job(job_id: str, body: Resume) -> dict:
     return {"ok": True}
 
 
+class Mode(BaseModel):
+    approval_mode: Literal["plan", "each_push"]
+
+
+@app.post("/jobs/{job_id}/mode")
+async def set_mode(job_id: str, body: Mode) -> dict:
+    """Switch the approval mode at any time, even mid-run (PLAN.md §6)."""
+    job = await _job_or_404(job_id)
+    if job["status"] in TERMINAL:
+        raise HTTPException(409, f"job is {job['status']}")
+    await jobs.set_mode(job_id, body.approval_mode)
+    return {"ok": True, "approval_mode": body.approval_mode}
+
+
+@app.post("/jobs/{job_id}/pause")
+async def pause_job(job_id: str) -> dict:
+    job = await _job_or_404(job_id)
+    if job["status"] != "running":
+        raise HTTPException(409, f"job is {job['status']}, not running")
+    await jobs.pause(job_id)
+    return {"ok": True}
+
+
 @app.post("/jobs/{job_id}/stop")
 async def stop_job(job_id: str) -> dict:
     job = await _job_or_404(job_id)

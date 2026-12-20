@@ -25,6 +25,8 @@ from psycopg_pool import AsyncConnectionPool
 from app.config import settings
 from app.graph import build_graph
 from app.mcp_server import mcp
+from app.modes import MODES, PAUSE
+from app.schemas import Verdict
 
 log = logging.getLogger("rrh.jobs")
 
@@ -45,6 +47,7 @@ create table if not exists rrh_events (
   data jsonb not null,
   primary key (job_id, seq)
 );
+alter table rrh_jobs add column if not exists approval_mode text;
 """
 
 TERMINAL = {"done", "failed", "stopped"}
@@ -66,6 +69,17 @@ def _langfuse_handler():
     except Exception as e:  # observability must never break a job  # noqa: BLE001
         log.warning("langfuse disabled: %s", e)
         return None
+
+
+def crash_verdict(code: str, text: str) -> dict:
+    return Verdict(
+        category="inconclusive",
+        confidence="low",
+        summary="The agent stopped before it could decide. Nothing was changed.",
+        root_cause="unknown",
+        evidence_ids=[],
+        missing_evidence=[f"{code}: {text}"[:300]],
+    ).model_dump()
 
 
 class Jobs:
@@ -132,7 +146,7 @@ class Jobs:
 
     async def get(self, job_id: str) -> dict | None:
         async with self.pool.connection() as c:
-            return await (await c.execute("select id, run_url, status, created_at from rrh_jobs where id=%s", (job_id,))).fetchone()
+            return await (await c.execute("select id, run_url, status, approval_mode, created_at from rrh_jobs where id=%s", (job_id,))).fetchone()
 
     async def events_after(self, job_id: str, after: int, limit: int = 200) -> list[dict]:
         async with self.pool.connection() as c:
@@ -156,13 +170,30 @@ class Jobs:
     async def create(self, run_url: str, ip: str | None, panel_size: int | None = None, approval_mode: str = "plan") -> str:
         job_id = uuid.uuid4().hex[:12]
         async with self.pool.connection() as c:
-            await c.execute("insert into rrh_jobs(id, run_url, status, ip) values (%s,%s,'queued',%s)", (job_id, run_url, ip))
+            await c.execute(
+                "insert into rrh_jobs(id, run_url, status, ip, approval_mode) values (%s,%s,'queued',%s,%s)",
+                (job_id, run_url, ip, approval_mode),
+            )
+        MODES[job_id] = approval_mode
         await self.emit(job_id, {"type": "status", "status": "queued", "run_url": run_url})
         self._launch(
             job_id,
             {"run_url": run_url, "panel_size": panel_size or settings.panel_size, "job_id": job_id, "approval_mode": approval_mode},
         )
         return job_id
+
+    async def set_mode(self, job_id: str, mode: str) -> None:
+        """Switch the approval mode, even mid-run. Takes effect at the next push."""
+        async with self.pool.connection() as c:
+            await c.execute("update rrh_jobs set approval_mode=%s, updated_at=now() where id=%s", (mode, job_id))
+        MODES[job_id] = mode
+        await self.emit(job_id, {"type": "mode", "approval_mode": mode})
+
+    async def pause(self, job_id: str) -> None:
+        """Ask the fix loop to pause at its next safe point (before the next fixer attempt)."""
+        PAUSE.add(job_id)
+        await self.emit(job_id, {"type": "pause_requested",
+                                 "text": "Pausing before the next attempt (a running CI check finishes first)."})
 
     async def resume(self, job_id: str, decision: dict) -> None:
         if job_id in self.tasks and not self.tasks[job_id].done():
@@ -180,6 +211,21 @@ class Jobs:
         await self.emit(job_id, {"type": "stopped", "text": "Stopped by user. The backend run was cancelled."})
         await self.set_status(job_id, "stopped")
 
+    async def _crashed(self, job_id: str, code: str, text: str) -> None:
+        """A crash before any verdict ends as an inconclusive verdict (PLAN.md §5), not a bare error.
+        After a verdict (e.g. in the fix loop) the verdict stands and the job is marked failed."""
+        async with self.pool.connection() as c:
+            row = await (await c.execute(
+                "select 1 from rrh_events where job_id=%s and type='verdict' limit 1", (job_id,))).fetchone()
+        if row:
+            await self.emit(job_id, {"type": "error", "code": code, "text": text})
+            await self.set_status(job_id, "failed")
+            return
+        await self.emit(job_id, {"type": "warning", "text": f"The job crashed before a verdict ({code}): {text}"})
+        v = crash_verdict(code, text)
+        await self.emit(job_id, {"type": "verdict", "verdict": v, "cited": [], "crashed": True})
+        await self.set_status(job_id, "done")
+
     def _launch(self, job_id: str, inp: Any) -> None:
         self.tasks[job_id] = asyncio.create_task(self._run(job_id, inp))
 
@@ -192,6 +238,11 @@ class Jobs:
         if self.lf:
             cfg["callbacks"] = [self.lf]
         try:
+            if job_id not in MODES:  # after a restart: the live mode is in the jobs table
+                async with self.pool.connection() as c:
+                    row = await (await c.execute("select approval_mode from rrh_jobs where id=%s", (job_id,))).fetchone()
+                if row and row["approval_mode"]:
+                    MODES[job_id] = row["approval_mode"]
             await self.set_status(job_id, "running")
             async with AsyncExitStack() as stack:
                 client = await stack.enter_async_context(Client(mcp))
@@ -211,15 +262,12 @@ class Jobs:
         except asyncio.CancelledError:
             raise
         except TimeoutError:
-            await self.emit(job_id, {"type": "error", "code": "TIMEOUT", "text": f"Job hit the {settings.job_wall_clock_s // 60} min wall-clock limit."})
-            await self.set_status(job_id, "failed")
+            await self._crashed(job_id, "TIMEOUT", f"Job hit the {settings.job_wall_clock_s // 60} min wall-clock limit.")
         except GraphRecursionError:
-            await self.emit(job_id, {"type": "error", "code": "STEP_LIMIT", "text": "Graph step limit reached."})
-            await self.set_status(job_id, "failed")
+            await self._crashed(job_id, "STEP_LIMIT", "Graph step limit reached.")
         except Exception as e:
             log.exception("job %s crashed", job_id)
-            await self.emit(job_id, {"type": "error", "code": "INTERNAL", "text": f"{type(e).__name__}: {str(e)[:300]}"})
-            await self.set_status(job_id, "failed")
+            await self._crashed(job_id, "INTERNAL", f"{type(e).__name__}: {str(e)[:300]}")
         finally:
             if self.lf:
                 try:

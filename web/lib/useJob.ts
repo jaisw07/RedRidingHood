@@ -167,6 +167,28 @@ export function useJob() {
     }
   }, [jobId]);
 
+  const pause = useCallback(async () => {
+    if (!jobId) return;
+    try {
+      await post(`/jobs/${jobId}/pause`);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    }
+  }, [jobId]);
+
+  // Switch the approval mode mid-run; it applies from the next sandbox push.
+  const switchMode = useCallback(
+    async (mode: ApprovalMode) => {
+      if (!jobId) return;
+      try {
+        await post(`/jobs/${jobId}/mode`, { approval_mode: mode });
+      } catch (e) {
+        setError(String((e as Error).message ?? e));
+      }
+    },
+    [jobId],
+  );
+
   const reset = useCallback(() => {
     closeAll();
     setJobId(null);
@@ -179,5 +201,5 @@ export function useJob() {
     window.history.replaceState(null, "", url);
   }, [closeAll]);
 
-  return { jobId, events, status, link, lastBeat, error, start, decide, stop, reset, retry: () => jobId && connect(jobId) };
+  return { jobId, events, status, link, lastBeat, error, start, decide, stop, pause, switchMode, reset, retry: () => jobId && connect(jobId) };
 }

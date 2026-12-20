@@ -190,3 +190,27 @@ def unified(changes: list[FileChange], max_chars: int = 12000) -> str:
         )
     text = "\n".join(out)
     return text if len(text) <= max_chars else text[:max_chars] + "\n... (diff truncated)"
+
+
+# ---------------------------------------------------------------- restore points (PLAN.md §6)
+
+
+def restore_points(sandbox: dict | None, attempts: list[dict]) -> list[dict]:
+    """Each pushed attempt is one commit on the sandbox branch, plus the original failing commit."""
+    if not (sandbox or {}).get("failing_sha"):
+        return []
+    pts = [{"choice": "restore_0", "n": 0, "sha": sandbox["failing_sha"], "label": "the original failing commit"}]
+    for a in attempts:
+        if a.get("sha"):
+            pts.append({"choice": f"restore_{a['n']}", "n": a["n"], "sha": a["sha"],
+                        "label": f"attempt {a['n']}: {(a.get('note') or '')[:80]}"})
+    return pts
+
+
+def files_at(base: dict[str, str | None], attempts: list[dict], n: int) -> dict[str, str | None]:
+    """The fixer's view of the files at restore point n: the base plus every pushed attempt up to n."""
+    out = dict(base)
+    for a in attempts:
+        if a.get("sha") and a["n"] <= n:
+            out.update(a.get("after") or {})
+    return out

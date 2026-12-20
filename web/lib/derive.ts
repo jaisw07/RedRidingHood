@@ -53,6 +53,7 @@ const DIAGNOSIS = new Set<NodeId>(["intake", "log_analyst", "repo_mapper", "inve
 const STEP_NODE: Record<string, NodeId> = {
   push: "sandbox",
   wait_ci: "sandbox",
+  rerun: "execute",
   judge: "fixer",
   patch_approval: "approval",
 };
@@ -67,10 +68,14 @@ export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
       return "fixer";
     case "policy":
       return "policy";
-    case "sandbox_push":
     case "ci_wait":
     case "ci_result":
+      return ev.stage === "rerun" ? "execute" : "sandbox";
+    case "sandbox_push":
+    case "restored":
       return "sandbox";
+    case "rerun_result":
+      return "execute";
     case "fix_result":
       return "finish";
     case "tool_call":
@@ -100,7 +105,7 @@ export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
 // Events that move "where the agent is now" (others can arrive from parallel nodes).
 const MOVES = new Set<JobEvent["type"]>([
   "step", "tool_call", "gate", "verdict", "panel", "approval_required", "fix_plan", "fix_attempt", "policy",
-  "sandbox_push", "ci_wait", "ci_result", "fix_result",
+  "sandbox_push", "ci_wait", "ci_result", "fix_result", "rerun_result", "restored",
 ]);
 
 export interface Derived {
@@ -130,7 +135,7 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
     // After your first decision, anything that isn't a fix-loop node is the executor's work.
     if (afterDecision && DIAGNOSIS.has(n)) n = "execute";
     if (!byNode[n]) n = current; // an unknown step node name
-    if (ev.type === "stopped" || ev.type === "error") n = current;
+    if (ev.type === "stopped" || ev.type === "error" || ev.type === "mode" || ev.type === "pause_requested") n = current;
     byNode[n].push(ev);
     if (MOVES.has(ev.type)) current = n;
     if (ev.type === "decision") afterDecision = true;
@@ -157,7 +162,7 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
     if (n === "fixer" && evs.some((e) => e.type === "fix_attempt" && !e.ok)) s = "warn";
     if (n === "policy" && evs.some((e) => e.type === "policy" && e.blocked.length)) s = "warn";
     if (n === "sandbox") {
-      const res = evs.filter((e) => e.type === "ci_result");
+      const res = evs.filter((e) => e.type === "ci_result" && e.stage !== "rerun");
       const last = res[res.length - 1];
       if (last && last.type === "ci_result") s = last.passed ? (res.length > 1 ? "warn" : "done") : "warn";
     }

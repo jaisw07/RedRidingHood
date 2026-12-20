@@ -57,6 +57,8 @@ export default function Home() {
   const stale = active && job.lastBeat > 0 && now - job.lastBeat > 15000;
   const verdictEv = job.events.find((e) => e.type === "verdict");
   const suspects = verdictEv && verdictEv.type === "verdict" ? verdictEv.verdict.suspect_files : [];
+  const lastPause = [...job.events].reverse().find((e) => e.type === "pause_requested" || e.type === "decision");
+  const paused = lastPause?.type === "pause_requested";
   const needsYou = job.status === "waiting_approval" && selected !== "approval" && view === "step";
 
   // Keep the newest event in view while following the live node.
@@ -127,7 +129,11 @@ export default function Home() {
               approve
               <select
                 value={mode}
-                onChange={(e) => setMode(e.target.value as ApprovalMode)}
+                onChange={(e) => {
+                  const m = e.target.value as ApprovalMode;
+                  setMode(m);
+                  if (job.jobId && (active || job.status === "waiting_approval")) job.switchMode(m);
+                }}
                 className="border border-blood/40 bg-night px-1 py-2 text-bone outline-none focus:border-cyan"
               >
                 <option value="plan">plan only</option>
@@ -159,6 +165,15 @@ export default function Home() {
                 </span>
               )}
               {stale && <span className="text-amber-300">no heartbeat 15s…</span>}
+              {active && d.fixing && !paused && (
+                <button
+                  onClick={job.pause}
+                  title="Pause before the next fix attempt. Then resume, stop, or restore an earlier attempt."
+                  className="border border-amber-300 px-3 py-1 text-amber-200 hover:bg-amber-300/15"
+                >
+                  ❚❚ Pause
+                </button>
+              )}
               {(active || job.status === "waiting_approval") && (
                 <button onClick={job.stop} className="border border-ember px-3 py-1 text-ember hover:bg-ember/15">
                   ■ Stop

@@ -30,7 +30,7 @@ class Verdict(BaseModel):
     )
 
 
-ActionKind = Literal["fix_plan", "rerun", "report", "choose_test_fix", "patch"]
+ActionKind = Literal["fix_plan", "rerun", "report", "choose_test_fix", "patch", "paused"]
 
 
 class FileChange(BaseModel):
@@ -87,6 +87,7 @@ class ProposedAction(BaseModel):
     panel: "PanelDecision | None" = None  # the reviewer panel's read, shown on the approval card
     plan: FixPlan | None = None  # fix_plan: the plan the human approves; the fixer must follow it
     diff: str | None = None  # patch: the applied diff the human approves
+    restore_points: list[dict] = Field(default_factory=list)  # paused: {choice, n, sha, label}
 
 
 class PanelVote(BaseModel):

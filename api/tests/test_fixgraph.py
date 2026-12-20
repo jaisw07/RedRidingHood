@@ -26,6 +26,7 @@ class FakeSandbox:
 
     results: ClassVar[list] = []
     commits: ClassVar[list] = []
+    resets: ClassVar[list] = []
 
     def __init__(self):
         self.read = None
@@ -53,6 +54,9 @@ class FakeSandbox:
     async def cancel_run(self, fork, run_id):
         pass
 
+    async def reset_branch(self, fork, branch, sha):
+        FakeSandbox.resets.append(sha)
+
 
 def build(proposals, monkeypatch):
     monkeypatch.setattr(fixer_mod, "Sandbox", FakeSandbox)
@@ -64,10 +68,11 @@ def build(proposals, monkeypatch):
     model = FakeModel(proposals)
     fx = fixer_mod.make_fix_nodes(lambda schema=None: model, lambda raw: 100)
     g = StateGraph(State)
-    for n in ("fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish"):
+    for n in ("fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish", "paused"):
         g.add_node(n, fx[n])
     g.add_edge(START, "fixer")
-    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge"])
+    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge", "paused"])
+    g.add_conditional_edges("paused", fx["route_paused"], ["fixer", "finish"])
     g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
     g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "finish"])
     g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
@@ -108,7 +113,7 @@ async def run(graph, state=START_STATE):
 
 @pytest.fixture(autouse=True)
 def reset():
-    FakeSandbox.results, FakeSandbox.commits = [], []
+    FakeSandbox.results, FakeSandbox.commits, FakeSandbox.resets = [], [], []
 
 
 def test_a_failed_attempt_replans_on_top_of_it_and_a_pass_gives_a_compare_link(monkeypatch):
@@ -147,3 +152,47 @@ def test_a_file_outside_the_plan_waits_for_a_human(monkeypatch):
     assert st.interrupts and st.interrupts[0].value["proposal"]["kind"] == "patch"
     assert "pkg/other.py" in st.interrupts[0].value["proposal"]["detail"]
     assert FakeSandbox.commits == []
+
+
+def test_switching_to_each_push_mid_run_asks_before_the_next_push(monkeypatch):
+    from app.modes import MODES
+
+    FakeSandbox.results = [("success", [])]
+    g = build([edit("sum(xs) / len(xs)", "sum(xs) / max(len(xs), 1)")], monkeypatch)
+    monkeypatch.setitem(MODES, "j1", "each_push")  # the state still says "plan"
+    _, st = asyncio.run(run(g, {**START_STATE, "job_id": "j1", "approval_mode": "plan"}))
+    assert st.interrupts and "approve each push" in st.interrupts[0].value["proposal"]["detail"]
+    assert FakeSandbox.commits == []
+
+
+def test_pause_then_restore_to_the_failing_commit_and_resume(monkeypatch):
+    from app.modes import PAUSE
+    from langgraph.types import Command
+
+    FakeSandbox.results = [("failure", FAIL_A), ("success", [])]
+    g = build([edit("sum(xs) / len(xs)", "sum(xs) / max(len(xs), 1)"), edit("sum(xs) / len(xs)", "sum(xs) / (len(xs) or 1)")],
+              monkeypatch)
+    cfg = {"configurable": {"thread_id": "p"}, "recursion_limit": 60}
+
+    async def go():
+        seen = []
+        # attempt 1 fails; the user presses pause during its CI wait
+        async for ch in g.astream({**START_STATE, "job_id": "jp"}, cfg, stream_mode="custom"):
+            seen.append(ch)
+            if ch["type"] == "ci_result":
+                PAUSE.add("jp")
+        st = await g.aget_state(cfg)
+        assert st.interrupts and st.interrupts[0].value["proposal"]["kind"] == "paused"
+        opts = st.interrupts[0].value["proposal"]["options"]
+        assert opts == ["resume", "stop", "restore_0", "restore_1"]
+        async for ch in g.astream(Command(resume={"choice": "restore_0"}), cfg, stream_mode="custom"):
+            seen.append(ch)
+        return seen
+
+    events = asyncio.run(go())
+    assert FakeSandbox.resets == ["f0"]
+    assert any(e["type"] == "restored" and e["n"] == 0 for e in events)
+    # attempt 2 starts again from the failing commit, on the original source
+    assert FakeSandbox.commits[1][0] == "f0"
+    res = next(e for e in events if e["type"] == "fix_result")
+    assert res["status"] == "passed" and "(len(xs) or 1)" in res["diff"] and "max(" not in res["diff"]

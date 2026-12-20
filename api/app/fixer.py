@@ -23,15 +23,18 @@ from app.executor import Sandbox, compare_url, step_status
 from app.fixloop import (
     apply_edits,
     failure_excerpt,
+    files_at,
     fingerprint,
     norm_path,
     off_plan,
+    restore_points,
     stop_reason,
     syntax_errors,
     unified,
 )
 from app.gates import check_patch
 from app.github import GitHub, ToolError
+from app.modes import PAUSE, mode_for
 from app.panel import (
     PATCH_SYSTEM,
     ROSTER,
@@ -208,6 +211,9 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
 
     async def fixer(state: dict) -> dict:
         w = get_stream_writer()
+        if state.get("job_id") in PAUSE:  # safe point: nothing is in flight
+            PAUSE.discard(state["job_id"])
+            return {"pending": None, "paused": True}
         attempts = list(state.get("attempts") or [])
         n = len(attempts) + 1
         w({"type": "step", "node": "fixer", "text": f"Fixer drafting attempt {n} of {settings.max_fix_attempts}"})
@@ -228,6 +234,8 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
                 + "\n\n## Current files (after earlier attempts)\n" + render_files(files, allow_tests)
                 + "\n\n" + _history(attempts)
             )
+            if state.get("restored"):
+                human += "\n\n## Note\n" + state["restored"]
             if feedback:
                 human += "\n\n## Your last edits were REJECTED by code; fix these problems\n- " + "\n- ".join(feedback)
             try:
@@ -269,10 +277,59 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
         w({"type": "fix_attempt", "n": n, "ok": True, "text": prop.note if prop else "",
            "diff": unified(changes), "paths": [c.path for c in changes]})
         return {"pending": {"n": n, "note": prop.note if prop else "", "changes": [c.model_dump() for c in changes]},
-                "fix_files": files, "fix_base": base, "fix_feedback": [], "tokens": toks}
+                "fix_files": files, "fix_base": base, "fix_feedback": [], "tokens": toks, "restored": None}
 
     def route_fixer(state: dict) -> str:
+        if state.get("paused"):
+            return "paused"
         return "policy" if state.get("pending") else "judge"
+
+    # ------------------------------------------------------------ pause / restore / resume (PLAN.md §6)
+
+    async def paused(state: dict) -> dict:
+        w = get_stream_writer()
+        attempts = list(state.get("attempts") or [])
+        pts = restore_points(state.get("sandbox"), attempts)
+        p = ProposedAction(
+            kind="paused",
+            title="Paused before the next attempt",
+            detail="Nothing is running. Resume, stop, or reset the sandbox branch to an earlier restore point and "
+            "resume from there. The fixer keeps its notes on every failed attempt.",
+            options=["resume", "stop", *[x["choice"] for x in pts]],
+            restore_points=pts,
+        )
+        raw = interrupt({"type": "approval", "proposal": p.model_dump()})
+        d = Decision(**raw) if isinstance(raw, dict) else Decision(choice=str(raw))
+        if d.choice not in p.options:
+            d = Decision(choice="resume", note=f"invalid choice '{d.choice}'")
+        w({"type": "decision", "choice": d.choice, "note": d.note})
+        if d.choice == "stop":
+            return {"paused": False, "fix_status": "stopped", "fix_stop": "You stopped the fix loop while it was paused."}
+        if d.choice == "resume":
+            return {"paused": False}
+        pt = next(x for x in pts if x["choice"] == d.choice)
+        sb = dict(state["sandbox"])
+        ex = Sandbox()
+        try:
+            await ex.reset_branch(sb["fork"], sb["branch"], pt["sha"])
+        except ToolError as e:
+            w({"type": "error", "code": e.code, "text": f"Restore failed: {e.message}"})
+            return {"paused": False, "fix_status": "error", "fix_stop": f"Restore failed: {e.message}"}
+        finally:
+            await ex.aclose()
+        sb["head"] = pt["sha"]
+        w({"type": "restored", "n": pt["n"], "sha": pt["sha"], "label": pt["label"],
+           "commit_url": f"https://github.com/{sb['fork']}/commit/{pt['sha']}"})
+        return {
+            "paused": False,
+            "sandbox": sb,
+            "fix_files": files_at(state.get("fix_base") or {}, attempts, pt["n"]),
+            "restored": f"The user reset the sandbox branch to {pt['label']}. The current files are that state. "
+            "Later attempts were undone, but their notes stay above: do not repeat them.",
+        }
+
+    def route_paused(state: dict) -> str:
+        return "finish" if state.get("fix_status") in ("stopped", "error") else "fixer"
 
     # ------------------------------------------------------------ policy gate
 
@@ -281,7 +338,7 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
         changes = [FileChange(**c) for c in state["pending"]["changes"]]
         chk = check_patch(changes, allow_test_edits=bool(state.get("allow_test_edits")))
         needs = list(chk.needs_approval) + off_plan(changes, (state.get("fix_plan") or {}).get("files", []))
-        if state.get("approval_mode") == "each_push":
+        if mode_for(state.get("job_id"), state.get("approval_mode")) == "each_push":
             needs.append("Approval mode is 'approve each push'.")
         w({"type": "policy", "blocked": chk.blocked, "needs_approval": needs})
         if chk.blocked:
@@ -358,6 +415,7 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
         files.update({c.path: c.after for c in changes})
         sb["head"] = sha
         attempts.append({"n": pend["n"], "note": pend["note"], "paths": [c.path for c in changes], "sha": sha,
+                         "after": {c.path: c.after for c in changes},
                          "run_id": run["id"], "run_url": run["html_url"], "trigger": how, "passed": None})
         w({"type": "sandbox_push", "n": pend["n"], "sha": sha, "commit_url": f"https://github.com/{sb['fork']}/commit/{sha}",
            "run_url": run["html_url"], "trigger": how})
@@ -485,6 +543,8 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
         "judge": judge,
         "review_patch": review_patch,
         "finish": finish,
+        "paused": paused,
+        "route_paused": route_paused,
         "route_fixer": route_fixer,
         "route_policy": route_policy,
         "route_patch_approval": route_patch_approval,

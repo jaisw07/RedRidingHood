@@ -28,8 +28,10 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
 from app.config import settings
+from app.executor import Sandbox
 from app.fixer import make_fix_nodes
 from app.gates import action_for, check_verdict, downgrade
+from app.github import ToolError, parse_run_url
 from app.panel import (
     ROSTER,
     SIZE_ONE_WARNING,
@@ -41,6 +43,7 @@ from app.panel import (
     review,
 )
 from app.redact import wrap_untrusted
+from app.rerun import make_rerun_node
 from app.schemas import Decision, FixPlan, PanelDecision, ProposedAction, Verdict
 
 
@@ -84,6 +87,9 @@ class State(TypedDict, total=False):
     fix_stop: str | None
     patch_panel: dict
     final_diff: str
+    paused: bool
+    restored: str | None
+    rerun: dict  # rerun to confirm (app.rerun)
 
 
 SYSTEM = """You are the investigator in RedRidingHood, a CI failure forensics agent.
@@ -243,10 +249,37 @@ def action_with_plan(state: dict, base_run_url: str | None) -> ProposedAction:
             options=["approve", "fix_manually", "reject"],
             plan=plan,
         )
+    if state.get("rerun") and v.category in ("flaky", "infra"):
+        return ProposedAction(
+            kind="report",
+            title="The rerun did not pass",
+            detail=f"The agent still reads this as '{v.category}', but the rerun failed. Look at the rerun result "
+            "before trusting that.",
+            options=["acknowledge"],
+        )
     a = action_for(v, base_run_url)
     if a.kind == "fix_plan" and plan:
         a.plan = plan
     return a
+
+
+async def rerun_options(run_url: str) -> list[str]:
+    """Rerun card options (PLAN.md §20): rerun the real run when the bot has push access, simulate on the bot's
+    fork for allowlisted repos, or rerun it yourself."""
+    opts: list[str] = []
+    try:
+        up = parse_run_url(run_url).full
+        ex = Sandbox()
+        try:
+            if await ex.can_push(up):
+                opts.append("rerun_now")
+        finally:
+            await ex.aclose()
+        if up.lower() in {r.lower() for r in settings.sandbox_repos}:
+            opts.append("simulate_on_fork")
+    except ToolError:
+        pass
+    return [*opts, "rerun_myself", "reject"]
 
 
 def build_graph(tools: list[BaseTool], checkpointer=None):
@@ -456,6 +489,8 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
 
     async def propose(state: State) -> dict:
         p = action_with_plan(state, _base_url(state))
+        if p.kind == "rerun":
+            p.options = await rerun_options(state["run_url"])
         if state.get("panel"):
             p.panel = PanelDecision(**state["panel"])
         return {"proposal": p.model_dump()}
@@ -481,13 +516,17 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
             return "planner"
         if d.get("choice") == "approve" and p["kind"] == "fix_plan":
             return "fixer"
+        if d.get("choice") in ("rerun_now", "simulate_on_fork"):
+            return "rerun"
         return "execute"
 
     async def execute(state: State) -> dict:
         """Placeholder until the executor lands (rerun, sandbox fix loop). Says so instead of ending silently."""
         w = get_stream_writer()
         d, p = state.get("decision") or {}, state["proposal"]
-        if d.get("choice") == "fix_manually":
+        if d.get("choice") == "rerun_myself":
+            w({"type": "done", "text": f"Rerun it yourself on GitHub: {state['run_url']} (Re-run failed jobs). Job closed."})
+        elif d.get("choice") == "fix_manually":
             w({"type": "done", "text": "Handed over: the diagnosis above is yours to fix. Job closed."})
         elif d.get("choice") in ("reject", "acknowledge"):
             w({"type": "done", "text": "Nothing to execute. Job closed."})
@@ -511,7 +550,7 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
     ]:
         g.add_node(name, fn)
     fx = make_fix_nodes(_main, _tokens)
-    for name in ("planner", "fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish"):
+    for name in ("planner", "fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish", "paused"):
         g.add_node(name, fx[name])
     g.add_edge(START, "intake")
     g.add_edge("intake", "log_analyst")
@@ -524,10 +563,14 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
     g.add_edge("planner", "panel")
     g.add_edge("panel", "propose")
     g.add_edge("propose", "approval")
-    g.add_conditional_edges("approval", route_approval, ["execute", "planner", "fixer"])
+    g.add_conditional_edges("approval", route_approval, ["execute", "planner", "fixer", "rerun"])
     g.add_edge("execute", END)
+    rerun, route_rerun = make_rerun_node()
+    g.add_node("rerun", rerun)
+    g.add_conditional_edges("rerun", route_rerun, {"investigator": "investigator", "end": END})
     # Fix loop
-    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge"])
+    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge", "paused"])
+    g.add_conditional_edges("paused", fx["route_paused"], ["fixer", "finish"])
     g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
     g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "finish"])
     g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
