@@ -27,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
+from app import byok
 from app.config import settings
 from app.errors import error_info, model_error_verdict
 from app.executor import Sandbox
@@ -142,8 +143,7 @@ _NAV_CACHE: dict[str, str] = {}
 
 
 def _model(name: str, **kw) -> ChatGoogleGenerativeAI:
-    key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None
-    return ChatGoogleGenerativeAI(model=name, api_key=key, max_retries=1, timeout=45, **kw)
+    return ChatGoogleGenerativeAI(model=name, api_key=byok.gemini_key(), max_retries=1, timeout=45, **kw)
 
 
 def _main(tools: list[BaseTool] | None = None, schema: type | None = None):

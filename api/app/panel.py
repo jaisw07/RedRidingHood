@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import httpx
 from pydantic import ValidationError
 
+from app import byok
 from app.config import settings
 from app.redact import wrap_untrusted
 from app.schemas import (
@@ -68,14 +69,15 @@ Call = Callable[[Member, str, str], Awaitable[str]]
 
 
 def host_keys() -> dict[str, str]:
-    """Hosts we hold a key for (server keys). Values are secrets: never log them."""
+    """Hosts with a key: the user's own keys for this run (app.byok) over the server's. Secrets: never log."""
     raw = {
         "groq": settings.groq_api_key,
         "openrouter": settings.openrouter_api_key,
         "cerebras": settings.cerebras_api_key,
         "gemini": settings.gemini_api_key,
     }
-    return {h: k.get_secret_value() for h, k in raw.items() if k and k.get_secret_value()}
+    out = {h: k.get_secret_value() for h, k in raw.items() if k and k.get_secret_value()}
+    return {**out, **byok.current()}
 
 
 def pick_members(roster: list[Member], size: int, hosts_with_keys: set[str]) -> list[Member]:

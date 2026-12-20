@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SoundToggle } from "@/components/SoundToggle";
 import { useHunts } from "@/lib/hunts";
-import { useSettings } from "@/lib/settings";
+import { type KeyHost, useSettings } from "@/lib/settings";
 import { API } from "@/lib/useJob";
 
 const NAV = [
@@ -96,7 +96,7 @@ function Gear() {
         Settings
       </button>
       {open && (
-        <div className="absolute right-0 top-11 w-80 rounded-lg border border-line bg-night p-4 shadow-2xl shadow-black/60">
+        <div className="absolute right-0 top-11 max-h-[calc(100vh-4rem)] w-80 overflow-y-auto rounded-lg border border-line bg-night p-4 shadow-2xl shadow-black/60">
           <div className="text-[0.95rem] font-semibold text-bone">Reviewer panel</div>
           <p className="mt-0.5 text-sm text-fog">Models that vote on the verdict, each from a different family.</p>
           <div className="mt-2 flex gap-1" role="radiogroup" aria-label="Panel size">
@@ -142,8 +142,52 @@ function Gear() {
             ))}
           </div>
           <p className="mt-3 text-xs text-fog">Applies to the next hunt. A running hunt has its own switch.</p>
+          <KeysPanel />
         </div>
       )}
     </div>
+  );
+}
+
+const KEY_FIELDS: { host: KeyHost; label: string; hint: string }[] = [
+  { host: "gemini", label: "Gemini", hint: "Main model. Use this when our quota runs out." },
+  { host: "groq", label: "Groq", hint: "Panel: gpt-oss, Qwen." },
+  { host: "openrouter", label: "OpenRouter", hint: "Panel: Nemotron, GLM." },
+  { host: "cerebras", label: "Cerebras", hint: "Panel, optional." },
+];
+
+/** BYO keys (PLAN.md §11): held in memory, sent with each start and approval, never saved. */
+function KeysPanel() {
+  const s = useSettings();
+  const count = Object.values(s.keys).filter((v) => v?.trim()).length;
+  return (
+    <details className="group mt-5 border-t border-line pt-4" open={count > 0 || undefined}>
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[0.95rem] font-semibold text-bone">
+        <span>Your own keys {count > 0 && <span className="ml-1 text-xs font-normal text-moss">{count} set</span>}</span>
+        <span className="text-xs font-normal text-fog group-open:hidden">Optional</span>
+      </summary>
+      <p className="mt-1 text-xs text-fog">
+        Used instead of ours for your hunts. Kept in this tab only: never saved or logged, and gone after a refresh.
+      </p>
+      <div className="mt-2 flex flex-col gap-2">
+        {KEY_FIELDS.map((f) => (
+          <label key={f.host} className="block">
+            <span className="flex items-baseline justify-between text-sm text-bone">
+              {f.label}
+              <span className="text-xs text-fog">{f.hint}</span>
+            </span>
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={s.keys[f.host] ?? ""}
+              onChange={(e) => s.setKey(f.host, e.target.value)}
+              placeholder="Paste key"
+              className="mt-1 h-8 w-full rounded-md border border-line bg-void px-2 font-mono text-xs text-bone placeholder:text-fog/60 focus:border-moon focus:outline-none"
+            />
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveHunt } from "./hunts";
+import { filledKeys, useSettings } from "./settings";
 import { play, REPLAY_PREFIX, type Recording } from "./replay";
 import type { ApprovalMode, JobEvent, JobStatus } from "./types";
 
@@ -38,6 +39,12 @@ export function useJob() {
   const player = useRef<ReturnType<typeof play> | null>(null);
   const replayChoice = useRef<string | null | undefined>(undefined); // undefined: not stopped
   const es = useRef<EventSource | null>(null);
+  // BYO keys go with every start and resume, read at call time (never stored, never in the URL).
+  const { keys } = useSettings();
+  const keysRef = useRef(keys);
+  useEffect(() => {
+    keysRef.current = keys;
+  }, [keys]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const ingest = useCallback((e: JobEvent) => {
@@ -196,6 +203,7 @@ export function useJob() {
           run_url: runUrl,
           panel_size: panelSize,
           approval_mode: approvalMode,
+          keys: filledKeys(keysRef.current),
         });
         attach(job_id, runUrl);
       } catch (e) {
@@ -222,7 +230,7 @@ export function useJob() {
         return;
       }
       try {
-        await post(`/jobs/${jobId}/resume`, { choice, note });
+        await post(`/jobs/${jobId}/resume`, { choice, note, keys: filledKeys(keysRef.current) });
         if (!es.current && !pollTimer.current) connect(jobId);
       } catch (e) {
         setError(String((e as Error).message ?? e));

@@ -22,6 +22,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from app import byok
 from app.config import settings
 from app.graph import build_graph
 from app.mcp_server import mcp
@@ -167,7 +168,10 @@ class Jobs:
 
     # ------------------------------------------------------------ lifecycle
 
-    async def create(self, run_url: str, ip: str | None, panel_size: int | None = None, approval_mode: str = "plan") -> str:
+    async def create(
+        self, run_url: str, ip: str | None, panel_size: int | None = None, approval_mode: str = "plan",
+        keys: dict[str, str] | None = None,
+    ) -> str:
         job_id = uuid.uuid4().hex[:12]
         async with self.pool.connection() as c:
             await c.execute(
@@ -179,6 +183,7 @@ class Jobs:
         self._launch(
             job_id,
             {"run_url": run_url, "panel_size": panel_size or settings.panel_size, "job_id": job_id, "approval_mode": approval_mode},
+            keys,
         )
         return job_id
 
@@ -195,10 +200,10 @@ class Jobs:
         await self.emit(job_id, {"type": "pause_requested",
                                  "text": "Pausing before the next attempt (a running CI check finishes first)."})
 
-    async def resume(self, job_id: str, decision: dict) -> None:
+    async def resume(self, job_id: str, decision: dict, keys: dict[str, str] | None = None) -> None:
         if job_id in self.tasks and not self.tasks[job_id].done():
             raise RuntimeError("job is still running")
-        self._launch(job_id, Command(resume=decision))
+        self._launch(job_id, Command(resume=decision), keys)
 
     async def stop(self, job_id: str) -> None:
         t = self.tasks.get(job_id)
@@ -226,8 +231,13 @@ class Jobs:
         await self.emit(job_id, {"type": "verdict", "verdict": v, "cited": [], "crashed": True})
         await self.set_status(job_id, "done")
 
-    def _launch(self, job_id: str, inp: Any) -> None:
-        self.tasks[job_id] = asyncio.create_task(self._run(job_id, inp))
+    def _launch(self, job_id: str, inp: Any, keys: dict[str, str] | None = None) -> None:
+        """User keys (PLAN.md §11) ride in a context variable for this one run, never in graph state."""
+        self.tasks[job_id] = asyncio.create_task(self._run_with_keys(job_id, inp, byok.clean(keys)))
+
+    async def _run_with_keys(self, job_id: str, inp: Any, keys: dict[str, str]) -> None:
+        with byok.using(keys):
+            await self._run(job_id, inp)
 
     async def _run(self, job_id: str, inp: Any) -> None:
         cfg: dict = {

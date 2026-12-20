@@ -81,7 +81,7 @@ export function ToolCard({ pair }: { pair: ToolPair }) {
 const MODEL_ERROR: Record<string, { title: string; hint: string }> = {
   RATE_LIMITED: {
     title: "Out of model quota",
-    hint: "The free model quota ran out. This is about us, not your CI. Try again later, or watch a recorded hunt.",
+    hint: "The free model quota ran out. This is about us, not your CI. Try again later, paste your own Gemini key in Settings, or watch a recorded hunt.",
   },
   TIMEOUT: { title: "Model timed out", hint: "The model was too slow to answer. Try again in a minute." },
   MODEL_ERROR: { title: "Model error", hint: "The model failed before it could decide. Try again." },

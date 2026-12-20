@@ -8,8 +8,9 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
+from app import byok
 from app.config import settings
 from app.github import GitHub, ToolError, parse_run_url
 from app.jobs import TERMINAL, jobs, sse
@@ -107,13 +108,22 @@ def _ip(req: Request) -> str:
     return _client_ip(dict(req.headers), (req.client.host,) if req.client else None)
 
 
-class StartJob(BaseModel):
+class _Keys(BaseModel):
+    """Optional user model keys (PLAN.md §11). SecretStr hides them in reprs, dumps and error bodies."""
+
+    keys: dict[str, SecretStr] | None = None
+
+    def plain_keys(self) -> dict[str, str]:
+        return byok.clean({h: k.get_secret_value() for h, k in (self.keys or {}).items()})
+
+
+class StartJob(_Keys):
     run_url: str
     panel_size: int | None = Field(default=None, ge=1, le=5)
     approval_mode: Literal["plan", "each_push"] = "plan"
 
 
-class Resume(BaseModel):
+class Resume(_Keys):
     choice: str
     note: str | None = None
 
@@ -126,7 +136,7 @@ async def start_job(body: StartJob, req: Request) -> dict:
         raise HTTPException(422, e.message) from e
     await _precheck(ref)
     _rate_limit(_ip(req))
-    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode)
+    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode, body.plain_keys())
     return {"job_id": job_id}
 
 
@@ -202,7 +212,7 @@ async def resume_job(job_id: str, body: Resume) -> dict:
     if job["status"] != "waiting_approval":
         raise HTTPException(409, f"job is {job['status']}, not waiting for approval")
     try:
-        await jobs.resume(job_id, body.model_dump())
+        await jobs.resume(job_id, body.model_dump(exclude={"keys"}), body.plain_keys())
     except RuntimeError as e:
         raise HTTPException(409, str(e)) from e
     return {"ok": True}
