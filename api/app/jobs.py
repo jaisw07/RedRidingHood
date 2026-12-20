@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from app import byok
+from app import byok, memory
 from app.config import settings
 from app.graph import build_graph
 from app.mcp_server import mcp
@@ -106,6 +106,7 @@ class Jobs:
         await self.pool.open(wait=True, timeout=30)
         async with self.pool.connection() as c:
             await c.execute(SCHEMA)
+        await memory.setup(self.pool)
         self.saver = AsyncPostgresSaver(self.pool)
         await self.saver.setup()
         self.lf = _langfuse_handler()

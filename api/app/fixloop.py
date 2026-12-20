@@ -159,6 +159,11 @@ def stop_reason(
     if len(attempts) >= max_attempts:
         return f"Used all {max_attempts} fix attempts."
     if len(attempts) >= 2 and attempts[-1].get("fingerprint") and attempts[-1]["fingerprint"] == attempts[-2].get("fingerprint"):
+        fp = attempts[-1]["fingerprint"]
+        if fp == "panel_rejected":
+            return "The reviewer panel rejected two patches in a row."
+        if fp == "user_rejected":
+            return "You rejected two patches in a row."
         return "The same error showed up twice in a row; another attempt is unlikely to help."
     if now - started_at >= wall_s:
         return f"The fix loop used its {wall_s // 60} min time budget."

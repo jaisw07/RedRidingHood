@@ -119,6 +119,22 @@ def decide(results: list[MemberResult], size: int) -> PanelDecision:
     )
 
 
+def panel_rejected(d: PanelDecision) -> bool:
+    """The panel turned the patch down: a safety veto, or a majority of the valid votes reject.
+    A split without a reject majority, or an inconclusive panel (broken judges), is not a rejection."""
+    return d.outcome == "veto" or (d.outcome == "split" and d.reject * 2 > d.valid)
+
+
+def rejection_reasons(d: PanelDecision) -> list[str]:
+    """The reasons of the members who rejected or flagged it, for the fixer's next attempt."""
+    out = []
+    for r in d.members:
+        if r.vote and (r.vote.vote == "reject" or r.vote.unsafe):
+            tag = "unsafe" if r.vote.unsafe else "reject"
+            out.append(f"Reviewer {r.member} ({tag}): {r.vote.reason[:400]}")
+    return out or [d.reason]
+
+
 def cap_confidence(v: Verdict, outcome: PanelOutcome) -> Verdict:
     """A verdict the panel did not pass cannot stay 'high' (this is what lowers confident-wrong)."""
     if outcome in ("pass", "skipped") or v.confidence != "high":

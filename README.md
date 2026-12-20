@@ -27,10 +27,10 @@ Each hunt is saved under **Your hunts** in this browser, so you can leave and co
 
 ## What it does
 
-1. **Diagnosis.** The agent reads the run, the failing log, the PR diff, the repo, the base branch's recent runs, and changes to dependency files. It gives one of seven verdicts: `regression`, `dependency`, `flaky`, `infra`, `pre_existing`, `test_issue`, or `inconclusive`, with a confidence level. Every claim cites evidence IDs that the server handed out when a tool ran.
+1. **Diagnosis.** The agent reads the run, the failing log, the PR diff, the repo, the base branch's recent runs, and changes to dependency files. It also checks failure memory: earlier hunts on the same failure in the same repo, and what happened after them. It gives one of seven verdicts: `regression`, `dependency`, `flaky`, `infra`, `pre_existing`, `test_issue`, or `inconclusive`, with a confidence level. Every claim cites evidence IDs that the server handed out when a tool ran.
 2. **Review.** A panel of up to five models, each from a different model family, votes on the verdict and the next step. Code counts the votes.
 3. **You decide.** Nothing happens until you approve.
-   - `regression` or `dependency`: a fix plan, then up to 3 fix attempts on the bot's fork. Real GitHub CI checks each one. When CI passes, the panel reviews the final diff, and you get a compare link to open the PR yourself.
+   - `regression` or `dependency`: a fix plan, then up to 3 fix attempts on the bot's fork. Real GitHub CI checks each one. When CI passes, the panel reviews the final diff, and you get a compare link to open the PR yourself. Every failed attempt goes back to the fixer with the reason: the CI error, the panel's reasons if it rejected a patch that passed CI, or your note if you picked "Reject and try again".
    - `flaky` or `infra`: a rerun to confirm. A pass raises the confidence. A fail sends the agent back to investigate with the new evidence.
    - `test_issue`: you fix it yourself, or let the agent edit test files for this one job.
    - `pre_existing` and `inconclusive`: a report of what was checked and what was missing.
@@ -53,7 +53,7 @@ FastAPI on Railway ──── background job per hunt ────────
    │                                                                         │
    ├── FastMCP server: read-only tools (also served publicly at /mcp)        │
    ├── Executor: the only code that writes (bot fork, reruns), after gates   │
-   └── Neon Postgres: event log, jobs, LangGraph checkpoints ◄───────────────┘
+   └── Neon Postgres: event log, jobs, checkpoints, failure memory ◄─────────┘
 Langfuse: traces of every model and tool call
 ```
 
@@ -62,7 +62,7 @@ Langfuse: traces of every model and tool call
 | Frontend | Next.js 16, TypeScript, Tailwind, on Vercel |
 | Backend | FastAPI and LangGraph (Python 3.12) on Railway |
 | Tools | Our own FastMCP server. The agent uses it in-process through `langchain-mcp-adapters`, and it's also mounted over HTTP at `/mcp`. |
-| Database | Neon Postgres: the event log, the jobs table, and the LangGraph checkpointer |
+| Database | Neon Postgres: the event log, the jobs table, the LangGraph checkpointer, and failure memory |
 | Models | Main: `gemini-3-flash-preview`, falling back to `gemini-3.1-flash-lite`. Cheap model for logs and the repo map: `gemini-3.1-flash-lite`. Panel: gpt-oss-120b and Qwen (Groq), Nemotron and GLM (OpenRouter), Gemini flash-lite last. |
 | Observability | Langfuse Cloud |
 | Environment | pixi for Python, Node, `gh` and `ruff`, from one lock file |
@@ -93,6 +93,15 @@ PLAN.md           spec and the log of every decision (§20)
 ### The LLM proposes, code decides
 
 The models only get read-only tools. Pushes, reruns and branch resets live in a separate executor that the model can't call. It runs only after the code gates pass and a human approves. Code also picks the next action ("fix", "rerun", "report") from the verdict category; the model never builds it.
+
+### Memory: inside a fix job and across hunts
+
+Inside one job, each fix attempt sees every earlier attempt: its note, the files it changed, and why it failed. That can be a CI error, a policy block, the panel rejecting a patch that passed CI (a safety veto, or a majority of reject votes), or your reason when you reject a patch and ask for another try. A broken panel (too few valid votes) is not a rejection, so flaky judges don't burn attempts. Two rejections in a row stop the loop, like two identical CI errors do.
+
+Across hunts, a `failure_memory` table keeps one row per verdict: repo, an error fingerprint (the first error lines with numbers, paths and addresses removed), the verdict, and the outcome. Code sets the outcome from what it saw: a rerun passed or failed, the fix passed CI or gave up, or you rejected the action. The model never writes to memory. At the start of every hunt the `recall_failure` MCP tool looks up the same repo and fingerprint, and a "Seen before" card shows what it found. Three rules keep it honest:
+- Memory is evidence of kind `memory`, which is in no verdict contract. A past verdict is a hint, so the verdict still needs evidence from this run.
+- Recall only returns failures from before this run failed, so the evals and old runs can't read the answer from the future.
+- Confirmed outcomes come first, and the prompt says only they carry weight. Anyone can start a hunt, so an unconfirmed row could be wrong.
 
 ### Evidence the model can't make up
 
@@ -178,6 +187,8 @@ How the labels work: staged labels are known by construction. Real labels are pr
 - The eval set is small (14 runs) and the real labels are proxies, so treat the results as a rough signal. The public runs we found were mostly regressions and test issues, so flaky, infra and dependency come mainly from the staged cases. The eval ran on the fallback model because the main model's quota was out.
 - Model families are labeled by hand. Code keeps to one member per family label, but whether a new model gets the right label is a manual check.
 - BYO keys are gone after a refresh, on purpose, since they're never stored.
+- Failure memory is shared by everyone who uses the deploy, and it matches only exact fingerprints, so the same bug with a differently worded error is a new failure. The eval run had no database, so memory played no part in the eval results.
+- When the panel rejects a fix plan, it goes to you with the votes. The agent doesn't re-plan on its own first.
 
 ## Running it locally
 

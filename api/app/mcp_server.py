@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from fastmcp import FastMCP
 from pydantic import Field
 
-from app import repomap
+from app import memory, repomap
 from app import tools as t
 from app.github import GitHub
 
@@ -97,3 +97,10 @@ async def get_repo_map(run_url: RunUrl) -> dict:
     """Repo map at the failing commit: stack, config files, folder tree and (Python) the internal import graph.
     Cached per repo + commit. Already loaded into your context at the start of a job."""
     return await repomap.get_repo_map(gh(), run_url)
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+async def recall_failure(run_url: RunUrl) -> dict:
+    """Failure memory: earlier hunts on the same failure (same repo, same error fingerprint) from before this run,
+    with their verdict and what happened next. A hint, never proof. Already loaded at the start of a job."""
+    return await memory.recall_failure(gh(), run_url)

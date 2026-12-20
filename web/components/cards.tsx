@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import type { CiJob, Confidence, Evidence, FixPlan, JobEvent, PanelDecision, ProposedAction, Verdict } from "@/lib/types";
+import type {
+  CiJob,
+  Confidence,
+  Evidence,
+  FixPlan,
+  JobEvent,
+  MemoryMatch,
+  PanelDecision,
+  ProposedAction,
+  Verdict,
+} from "@/lib/types";
 
 const CAT_STYLE: Record<string, string> = {
   regression: "text-ember border-ember",
@@ -240,6 +250,7 @@ const LABEL: Record<string, string> = {
   rerun_myself: "I'll rerun it myself on GitHub",
   resume: "Resume",
   stop: "Stop",
+  retry: "Reject and try again",
 };
 
 function optionLabel(o: string, p: ProposedAction): string {
@@ -257,9 +268,11 @@ export function ApprovalCard({
 }: {
   proposal: ProposedAction;
   pending: boolean;
-  onDecide: (choice: string) => void;
+  onDecide: (choice: string, note?: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const canRetry = proposal.options.includes("retry");
   return (
     <Panel className={pending ? "border-lantern/70 shadow-[0_0_28px_#f2b5442a]" : "opacity-60"}>
       <div className="text-sm font-semibold text-lantern">{pending ? "Needs your approval" : "Proposal"}</div>
@@ -273,6 +286,18 @@ export function ApprovalCard({
           {proposal.panel.outcome !== "pass" && " The panel did not pass this, so it's your call."}
         </p>
       )}
+      {pending && canRetry && (
+        <label className="mt-3 block text-xs text-fog">
+          Why not? The fixer gets this with &ldquo;Reject and try again&rdquo; (optional).
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={500}
+            placeholder="e.g. keep the change inside calc.py"
+            className="mt-1 block w-full rounded-md border border-line bg-void px-2 py-1 text-sm text-bone placeholder:text-fog/60 focus:border-lantern focus:outline-none"
+          />
+        </label>
+      )}
       {pending && (
         <div className="mt-3 flex flex-wrap gap-2">
           {proposal.options.map((o) => (
@@ -281,7 +306,7 @@ export function ApprovalCard({
               disabled={busy !== null}
               onClick={async () => {
                 setBusy(o);
-                await onDecide(o);
+                await onDecide(o, o === "retry" && note.trim() ? note.trim() : undefined);
                 setBusy(null);
               }}
               className={`rounded-md border px-3 py-1.5 text-sm transition disabled:opacity-50 ${
@@ -520,7 +545,10 @@ export function FixResultCard({ ev }: { ev: Extract<JobEvent, { type: "fix_resul
           <li key={a.n} className="flex flex-wrap gap-2">
             <span className={a.passed ? "text-moss" : "text-ember"}>{a.passed ? "✓" : "✗"}</span>
             <span className="text-bone">#{a.n}</span>
-            <span className="text-bone/80">{a.note || a.result}</span>
+            <span className="text-bone/80">
+              {a.note || a.result}
+              {a.review?.length ? <span className="block text-lantern/90">rejected: {a.review.join(" · ")}</span> : null}
+            </span>
             {a.run_url && (
               <a href={a.run_url} target="_blank" rel="noreferrer" className="text-moon underline">
                 CI ↗
@@ -581,6 +609,48 @@ export function RerunResultCard({ ev }: { ev: Extract<JobEvent, { type: "rerun_r
           </a>
         ))}
       </div>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- failure memory
+
+const OUTCOME_LABEL: Record<string, string> = {
+  unconfirmed: "no outcome recorded",
+  rerun_passed: "rerun passed",
+  rerun_failed: "rerun failed, verdict revised",
+  fix_passed: "sandbox fix passed",
+  fix_failed: "fix loop gave up",
+  rejected: "user rejected the action",
+};
+
+export function MemoryCard({ matches }: { matches: MemoryMatch[] }) {
+  return (
+    <Panel className="border-moon/50">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-semibold text-moon">Seen before</span>
+        <span className="font-mono text-xs text-fog">failure memory · same repo, same error fingerprint</span>
+      </div>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {matches.map((m, i) => (
+          <li key={i} className="border-l border-moon/40 pl-2 text-sm">
+            <div className="flex flex-wrap items-baseline gap-2 font-mono text-xs">
+              <span className="text-fog">{m.age} earlier</span>
+              <span className={`border px-1 rounded ${CAT_STYLE[m.verdict] ?? CAT_STYLE.inconclusive}`}>{m.verdict}</span>
+              <span className="text-fog">{m.confidence}</span>
+              <span className={m.confirmed ? "text-moss" : "text-fog"}>
+                {m.confirmed ? "✓ " : ""}
+                {OUTCOME_LABEL[m.outcome] ?? m.outcome}
+              </span>
+              <a href={m.run_url} target="_blank" rel="noreferrer" className="text-moon underline">
+                run ↗
+              </a>
+            </div>
+            <div className="text-bone/85">{m.summary}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-fog">A hint for the investigator, never proof: the verdict still needs evidence from this run.</p>
     </Panel>
   );
 }

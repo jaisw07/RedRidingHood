@@ -27,7 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 
-from app import byok
+from app import byok, memory
 from app.config import settings
 from app.errors import error_info, model_error_verdict
 from app.executor import Sandbox
@@ -90,9 +90,11 @@ class State(TypedDict, total=False):
     fix_stop: str | None
     patch_panel: dict
     final_diff: str
+    review_route: str
     paused: bool
     restored: str | None
     rerun: dict  # rerun to confirm (app.rerun)
+    memory_key: dict  # repo, fingerprint, run id, failure time (app.memory)
 
 
 SYSTEM = """You are the investigator in RedRidingHood, a CI failure forensics agent.
@@ -125,6 +127,9 @@ Rules:
     every run. If a rerun could pass, it is flaky, not test_issue.
   * inconclusive: the evidence does not decide it. Say what is missing.
   Use 'high' confidence only when the evidence directly shows the cause.
+- Failure memory (recall_failure, run at the start) lists earlier hunts on the same failure in this repo.
+  It is a hint, not proof: only confirmed outcomes (a rerun passed, a fix passed) carry weight, and the
+  verdict must still rest on this run's own evidence. Memory evidence alone never satisfies a verdict.
 - Be efficient: a few targeted tool calls, then stop. When you have enough, reply with a short plain-text
   conclusion and no tool calls.
 """
@@ -202,6 +207,10 @@ def _brief(name: str, out: dict) -> str:
         return f"{out.get('stack')} · {out.get('files')} files · {out.get('import_edges')} import edges" + (
             " · cached" if out.get("cached") else ""
         )
+    if name == "recall_failure":
+        if not out.get("memory_on"):
+            return "failure memory is off here"
+        return f"seen {out['found']} time(s) before in this repo" if out.get("found") else "no earlier hunt saw this failure"
     if name == "dependency_diff":
         return "; ".join(out.get("version_changes", [])[:4]) or ("no differences" if not out.get("found") else "dep files changed")
     return "ok"
@@ -294,16 +303,27 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         evidence: dict[str, dict] = {}
         injection: list[str] = []
         parts: list[str] = []
+        key: dict | None = None
         for i, (name, args) in enumerate(
-            [("get_run_summary", {"run_url": url}), ("get_failure_excerpt", {"run_url": url, "strategy": "first_error"})]
+            [("get_run_summary", {"run_url": url}), ("get_failure_excerpt", {"run_url": url, "strategy": "first_error"}),
+             ("recall_failure", {"run_url": url})]
         ):
+            if name not in by_name:
+                continue
             out, tm = await _run_tool(by_name[name], args, f"intake_{i}", w)
             evidence.update({e["id"]: e for e in out.get("evidence", [])})
             injection += out.get("injection_suspected", [])
             parts.append(f"[{name} result]\n{tm.content}")
+            if name == "recall_failure" and out.get("ok"):
+                key = out["ui"]["key"]
+                if out["ui"]["matches"]:
+                    w({"type": "memory", "matches": out["ui"]["matches"], "fingerprint": key["fingerprint"]})
         # Plain context, not synthetic tool calls (Gemini 3 needs real thought signatures on tool calls).
         msg = HumanMessage(f"Investigate this failed run: {url}\n\n" + "\n\n".join(parts))
-        return {"messages": [msg], "evidence": evidence, "injection": injection, "steps": 0, "gate_tries": 0}
+        out = {"messages": [msg], "evidence": evidence, "injection": injection, "steps": 0, "gate_tries": 0}
+        if key:
+            out["memory_key"] = key
+        return out
 
     async def log_analyst(state: State) -> dict:
         w = get_stream_writer()
@@ -501,6 +521,7 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
             p.options = await rerun_options(state["run_url"])
         if state.get("panel"):
             p.panel = PanelDecision(**state["panel"])
+        await memory.remember(state.get("memory_key"), state.get("job_id"), state["verdict"])
         return {"proposal": p.model_dump()}
 
     async def approval(state: State) -> dict:
@@ -514,6 +535,8 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
         out: dict = {"decision": d.model_dump()}
         if d.choice == "allow_test_edits":
             out["allow_test_edits"] = True
+        if d.choice == "reject":
+            await memory.set_outcome(state.get("job_id"), "rejected")
         if d.choice == "approve" and p["kind"] == "fix_plan":
             out.update(fix_started_at=time.time(), attempts=[], fix_status=None, policy_tries=0)
         return out
@@ -580,10 +603,10 @@ def build_graph(tools: list[BaseTool], checkpointer=None):
     g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge", "paused"])
     g.add_conditional_edges("paused", fx["route_paused"], ["fixer", "finish"])
     g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
-    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "finish"])
+    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "judge", "finish"])
     g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
     g.add_edge("wait_ci", "judge")
     g.add_conditional_edges("judge", fx["route_judge"], ["fixer", "review_patch", "finish"])
-    g.add_edge("review_patch", "finish")
+    g.add_conditional_edges("review_patch", fx["route_review"], ["fixer", "finish"])
     g.add_edge("finish", END)
     return g.compile(checkpointer=checkpointer)

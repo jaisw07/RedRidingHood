@@ -15,6 +15,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage
 from langgraph.config import get_stream_writer
 
+from app import memory
 from app.executor import Sandbox, step_status
 from app.github import GitHub, ToolError
 from app.tools import _Ctx, evidence
@@ -95,6 +96,7 @@ def make_rerun_node():
         ev = evidence("rerun", where, f"Rerun to confirm on {where}. {summary}. {out['text']}")
         w({"type": "rerun_result", **out, "evidence_id": ev["id"], "runs": results,
            "old_confidence": v["confidence"]})
+        await memory.set_outcome(state.get("job_id"), "rerun_passed" if out["passed"] else "rerun_failed")
         upd: dict[str, Any] = {"evidence": {ev["id"]: ev}, "rerun": {"status": "passed" if out["passed"] else "failed", **out}}
         if out["passed"]:
             v["confidence"] = out["confidence"]

@@ -95,6 +95,18 @@ export interface FixAttempt {
   result: string | null;
   run_url: string | null;
   sha: string | null;
+  review?: string[] | null; // why the panel or the user rejected this attempt
+}
+
+export interface MemoryMatch {
+  run_url: string;
+  verdict: Category;
+  confidence: Confidence;
+  outcome: string;
+  confirmed: boolean;
+  age: string;
+  summary: string;
+  job_id: string;
 }
 
 export type FixStatus = "passed" | "stopped" | "rejected" | "error";
@@ -170,6 +182,7 @@ export type JobEvent = Base &
       }
     | { type: "analyst"; text: string }
     | ({ type: "repo_map" } & RepoMap)
+    | { type: "memory"; matches: MemoryMatch[]; fingerprint: string }
     | { type: "thought"; text: string }
     | { type: "warning"; text: string }
     | { type: "gate"; ok: boolean; text: string; errors?: string[] }

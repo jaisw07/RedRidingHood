@@ -10,6 +10,7 @@ import {
   FixAttemptCard,
   FixPlanCard,
   FixResultCard,
+  MemoryCard,
   Panel,
   PanelCard,
   PolicyLine,
@@ -154,7 +155,7 @@ export function Log({
   d: Derived;
   status: JobStatus | null;
   now: number;
-  onDecide: (choice: string) => void;
+  onDecide: (choice: string, note?: string) => void;
   suspects?: string[];
 }) {
   const secs = sections(events, d);
@@ -202,6 +203,8 @@ export function Log({
             ))}
           </div>
         );
+      case "memory":
+        return <MemoryCard key={it.key} matches={ev.matches} />;
       case "repo_map":
         return <RepoMapCard key={it.key} map={ev} suspects={suspects} />;
       case "verdict":

@@ -84,6 +84,8 @@ export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
       return ev.id.startsWith("map_") ? "repo_mapper" : "tools";
     case "repo_map":
       return "repo_mapper";
+    case "memory":
+      return "intake";
     case "analyst":
       return "log_analyst";
     case "thought":

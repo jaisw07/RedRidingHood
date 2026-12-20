@@ -74,11 +74,11 @@ def build(proposals, monkeypatch):
     g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge", "paused"])
     g.add_conditional_edges("paused", fx["route_paused"], ["fixer", "finish"])
     g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
-    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "finish"])
+    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "judge", "finish"])
     g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
     g.add_edge("wait_ci", "judge")
     g.add_conditional_edges("judge", fx["route_judge"], ["fixer", "review_patch", "finish"])
-    g.add_edge("review_patch", "finish")
+    g.add_conditional_edges("review_patch", fx["route_review"], ["fixer", "finish"])
     g.add_edge("finish", END)
     return g.compile(checkpointer=MemorySaver())
 
@@ -196,3 +196,114 @@ def test_pause_then_restore_to_the_failing_commit_and_resume(monkeypatch):
     assert FakeSandbox.commits[1][0] == "f0"
     res = next(e for e in events if e["type"] == "fix_result")
     assert res["status"] == "passed" and "(len(xs) or 1)" in res["diff"] and "max(" not in res["diff"]
+
+
+# ------------------------------------------------------------ rejected patches go back to the fixer with the reasons
+
+
+def _votes(*votes):
+    from app.schemas import MemberResult, PanelVote
+
+    return [MemberResult(member=f"m{i}", family=f"f{i}", model="x", vote=PanelVote(vote=v, unsafe=u, reason=r))
+            for i, (v, u, r) in enumerate(votes)]
+
+
+class SpyModel(FakeModel):
+    """Also keeps the prompts, to check what the fixer was told."""
+
+    def __init__(self, proposals):
+        super().__init__(proposals)
+        self.prompts = []
+
+    async def ainvoke(self, msgs):
+        self.prompts.append(msgs[-1].content)
+        return await super().ainvoke(msgs)
+
+
+def build_with_panel(proposals, panels, monkeypatch):
+    g = build([], monkeypatch)  # patches Sandbox
+    queue = list(panels)
+
+    async def fake_review(*a, **k):
+        return queue.pop(0) if queue else []
+
+    monkeypatch.setattr(fixer_mod, "review", fake_review)
+    model = SpyModel(proposals)
+    fx = fixer_mod.make_fix_nodes(lambda schema=None: model, lambda raw: 100)
+    g = StateGraph(State)
+    for n in ("fixer", "policy", "patch_approval", "push", "wait_ci", "judge", "review_patch", "finish", "paused"):
+        g.add_node(n, fx[n])
+    g.add_edge(START, "fixer")
+    g.add_conditional_edges("fixer", fx["route_fixer"], ["policy", "judge", "paused"])
+    g.add_conditional_edges("paused", fx["route_paused"], ["fixer", "finish"])
+    g.add_conditional_edges("policy", fx["route_policy"], ["fixer", "judge", "patch_approval", "push"])
+    g.add_conditional_edges("patch_approval", fx["route_patch_approval"], ["push", "judge", "finish"])
+    g.add_conditional_edges("push", fx["route_push"], ["wait_ci", "finish"])
+    g.add_edge("wait_ci", "judge")
+    g.add_conditional_edges("judge", fx["route_judge"], ["fixer", "review_patch", "finish"])
+    g.add_conditional_edges("review_patch", fx["route_review"], ["fixer", "finish"])
+    g.add_edge("finish", END)
+    return g.compile(checkpointer=MemorySaver()), model
+
+
+def test_a_panel_rejection_sends_the_reasons_to_the_next_attempt(monkeypatch):
+    FakeSandbox.results = [("success", []), ("success", [])]
+    reject = _votes(("reject", False, "It special-cases the test input."), ("reject", False, "Hides the error."), ("approve", False, "ok"))
+    approve = _votes(("approve", False, "ok"), ("approve", False, "ok"))
+    g, model = build_with_panel(
+        [edit("sum(xs) / len(xs)", "sum(xs) / 2"), edit("sum(xs) / 2", "sum(xs) / max(len(xs), 1)")], [reject, approve], monkeypatch
+    )
+    events, _ = asyncio.run(run(g))
+    res = next(e for e in events if e["type"] == "fix_result")
+    assert res["status"] == "passed" and [a["passed"] for a in res["attempts"]] == [False, True]
+    assert "panel rejected" in res["attempts"][0]["result"]
+    assert "special-cases the test input" in model.prompts[1]  # attempt 2 was told why
+    assert len(FakeSandbox.commits) == 2
+
+
+def test_a_safety_veto_also_counts_as_a_rejection(monkeypatch):
+    from app.panel import panel_rejected
+    from app.schemas import PanelDecision
+
+    d = PanelDecision(outcome="veto", reason="r", size=3, quorum=2, valid=3, approve=2, reject=1)
+    assert panel_rejected(d)
+    assert not panel_rejected(PanelDecision(outcome="split", reason="r", size=3, quorum=2, valid=3, approve=1, reject=1, unsure=1))
+    assert not panel_rejected(PanelDecision(outcome="inconclusive", reason="r", size=3, quorum=2, valid=1, reject=1))
+
+
+def test_two_panel_rejections_in_a_row_stop_the_loop(monkeypatch):
+    FakeSandbox.results = [("success", []), ("success", [])]
+    reject = _votes(("reject", False, "bad"), ("reject", False, "bad"))
+    g, _ = build_with_panel(
+        [edit("sum(xs) / len(xs)", "sum(xs) / 2"), edit("sum(xs) / 2", "sum(xs) / 3")], [reject, reject], monkeypatch
+    )
+    events, _ = asyncio.run(run(g))
+    res = next(e for e in events if e["type"] == "fix_result")
+    assert res["status"] == "stopped" and "rejected two patches in a row" in res["reason"]
+    assert "compare_url" not in res
+
+
+def test_the_user_can_reject_a_patch_with_a_reason_and_the_fixer_tries_again(monkeypatch):
+    from langgraph.types import Command
+
+    FakeSandbox.results = [("success", [])]
+    off = FixProposal(edits=[Edit(path="pkg/other.py", old="", new="X = 1\n", reason="helper")], note="add helper")
+    good = edit("sum(xs) / len(xs)", "sum(xs) / max(len(xs), 1)")
+    g, model = build_with_panel([off, good], [], monkeypatch)
+    cfg = {"configurable": {"thread_id": "u"}, "recursion_limit": 60}
+
+    async def go():
+        async for _ in g.astream(START_STATE, cfg, stream_mode="custom"):
+            pass
+        st = await g.aget_state(cfg)
+        assert st.interrupts[0].value["proposal"]["options"] == ["approve", "retry", "reject"]
+        seen = []
+        async for ch in g.astream(Command(resume={"choice": "retry", "note": "Keep it inside calc.py"}), cfg, stream_mode="custom"):
+            seen.append(ch)
+        return seen
+
+    events = asyncio.run(go())
+    assert "Keep it inside calc.py" in model.prompts[1]
+    res = next(e for e in events if e["type"] == "fix_result")
+    assert res["status"] == "passed" and [a["passed"] for a in res["attempts"]] == [False, True]
+    assert FakeSandbox.commits == [("f0", ["pkg/calc.py"])]  # the rejected patch was never pushed
