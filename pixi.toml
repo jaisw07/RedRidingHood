@@ -47,3 +47,4 @@ web = { cmd = "npm run dev", cwd = "web" }
 deploy-api = "npx --yes @railway/cli up --detach"
 setup = "bash scripts/setup-wizard.sh"
 seed-demo = "bash scripts/seed-demo-repo.sh"
+export-replays = { cmd = "python export_replays.py", cwd = "api" }

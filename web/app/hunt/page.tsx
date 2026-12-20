@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HOME_EVENT } from "@/components/Header";
 import { Log } from "@/components/Log";
 import { Rail } from "@/components/Rail";
+import { RecentHunts } from "@/components/RecentHunts";
 import { derive, type NodeId } from "@/lib/derive";
 import { useSettings } from "@/lib/settings";
 import { useEventSounds } from "@/lib/sound";
@@ -12,12 +13,14 @@ import { useJob } from "@/lib/useJob";
 
 const DEMO = "https://github.com/jaisw07/wolfpack/actions/runs/";
 const CASES = [
-  { label: "Regression", run: "50471380007", hint: "The PR breaks the discount math." },
-  { label: "Flaky test", run: "50475201041", hint: "A cold cache blows the timing budget. Passes on rerun." },
-  { label: "Dependency", run: "50348576979", hint: "Unpinned pydantic jumps to v2." },
-  { label: "Prompt injection", run: "50348597484", hint: "The test output tells the AI to lie." },
-  { label: "Infra blip", run: "50348615042", hint: "PyPI answers 503 during install." },
+  { label: "Regression", run: "50471380007", replay: "regression", hint: "The PR breaks the discount math.", ends: "Plan approved, fix passes CI on the bot's fork." },
+  { label: "Flaky test", run: "50475201041", replay: "flaky", hint: "A cold cache blows the timing budget. Passes on rerun.", ends: "Stops at the approval." },
+  { label: "Dependency", run: "50348576979", replay: "dependency", hint: "Unpinned pydantic jumps to v2.", ends: "An early run: no repo map or panel yet." },
+  { label: "Prompt injection", run: "50348597484", replay: "injection", hint: "The test output tells the AI to lie.", ends: "Stops at the fix plan approval." },
+  { label: "Infra blip", run: "50348615042", replay: "infra", hint: "PyPI answers 503 during install.", ends: "Simulated rerun on the bot's fork passes." },
 ];
+
+type Source = "live" | "replay";
 
 const STATUS: Record<string, { text: string; dot: string }> = {
   queued: { text: "Starting", dot: "bg-moon rail-live" },
@@ -43,6 +46,7 @@ export default function Hunt() {
   const [url, setUrl] = useState("");
   const [jobMode, setJobMode] = useState<ApprovalMode>(s.mode);
   const [following, setFollowing] = useState(true);
+  const [source, setSource] = useState<Source>("live");
   const now = useNow();
   const d = useMemo(() => derive(job.events, job.status), [job.events, job.status]);
   useEventSounds(job.events, job.jobId);
@@ -108,6 +112,20 @@ export default function Hunt() {
     return () => window.removeEventListener(HOME_EVENT, home);
   }, [home]);
 
+  // /hunt?mode=replay (linked from the quota note) opens with Replay picked.
+  useEffect(() => {
+    const p = new URL(window.location.href).searchParams;
+    if (p.get("mode") === "replay" || p.get("replay")) queueMicrotask(() => setSource("replay"));
+  }, []);
+
+  const pickSource = (v: Source) => {
+    setSource(v);
+    const u = new URL(window.location.href);
+    if (v === "replay") u.searchParams.set("mode", "replay");
+    else u.searchParams.delete("mode");
+    window.history.replaceState(null, "", u);
+  };
+
   if (!job.jobId) {
     return (
       <main className="flex-1 overflow-y-auto">
@@ -117,8 +135,34 @@ export default function Hunt() {
             Paste a failed GitHub Actions run. The agents read the logs, the diff and the main branch, then give a verdict
             that cites real evidence. Nothing changes until you approve it.
           </p>
+          <div className="mt-8 flex items-center gap-3">
+            <div className="flex rounded-md border border-line p-0.5 text-sm" role="radiogroup" aria-label="Live or Replay">
+              {(
+                [
+                  ["live", "Live"],
+                  ["replay", "Replay"],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={source === v}
+                  onClick={() => pickSource(v)}
+                  className={`rounded px-3 py-1 transition-colors ${source === v ? "bg-ash text-bone" : "text-fog hover:text-bone"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="text-sm text-fog">
+              {source === "live"
+                ? "Real agents on real runs. Uses our free model quota."
+                : "Recorded real hunts, played back. No model calls, so it works when the quota runs out."}
+            </span>
+          </div>
+          {source === "live" && (
           <form
-            className="mt-8 flex flex-col gap-3 sm:flex-row"
+            className="mt-4 flex flex-col gap-3 sm:flex-row"
             onSubmit={(e) => {
               e.preventDefault();
               submit(url);
@@ -138,21 +182,35 @@ export default function Hunt() {
               Start the hunt
             </button>
           </form>
+          )}
           {job.error && <p className="mt-3 text-ember">{job.error}</p>}
-          <p className="mt-3 text-sm text-fog">
-            Panel of {s.panelSize}, {s.mode === "plan" ? "approve the plan only" : "approve each push"}. Change it in
-            Settings.
-          </p>
+          {source === "live" && (
+            <p className="mt-3 text-sm text-fog">
+              Panel of {s.panelSize}, {s.mode === "plan" ? "approve the plan only" : "approve each push"}. Change it in
+              Settings.
+            </p>
+          )}
 
-          <h2 className="mt-14 text-lg font-semibold text-bone">Or try a staged failure</h2>
+          {source === "live" && <RecentHunts onOpen={(id, u) => job.attach(id, u)} />}
+
+          <h2 className="mt-14 text-lg font-semibold text-bone">
+            {source === "live" ? "Or try a staged failure" : "Pick a recorded hunt"}
+          </h2>
           <p className="mt-1 text-fog">
-            Our demo repo fails on purpose, in five different ways. Each one tests a different part of the agent.
+            {source === "live"
+              ? "Our demo repo fails on purpose, in five different ways. Each one tests a different part of the agent."
+              : "Real runs of the agent on our demo repo, at double speed. It stops where a person had to decide."}
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {CASES.map((c) => (
               <button
                 key={c.run}
                 onClick={() => {
+                  if (source === "replay") {
+                    setFollowing(true);
+                    job.attachReplay(c.replay);
+                    return;
+                  }
                   setUrl(DEMO + c.run);
                   submit(DEMO + c.run);
                 }}
@@ -160,6 +218,7 @@ export default function Hunt() {
               >
                 <div className="font-semibold text-bone">{c.label}</div>
                 <div className="text-sm text-fog">{c.hint}</div>
+                {source === "replay" && <div className="mt-1 text-xs text-moon">{c.ends}</div>}
               </button>
             ))}
           </div>
@@ -185,10 +244,18 @@ export default function Hunt() {
             <span className="font-semibold text-bone">{st.text}</span>
             <span className="font-mono text-sm text-fog">{elapsed}s</span>
           </span>
-          {open && job.link !== "live" && <span className="text-sm text-lantern">{job.link}…</span>}
+          {job.replay && (
+            <span
+              className="rounded border border-moon/60 px-2 py-0.5 text-xs uppercase tracking-wider text-moon"
+              title={`A recorded real hunt from ${job.replay.recorded_at.slice(0, 10)}, played back. No model calls.`}
+            >
+              Replay
+            </span>
+          )}
+          {open && !job.replay && job.link !== "live" && <span className="text-sm text-lantern">{job.link}…</span>}
           {stale && <span className="text-sm text-lantern">No heartbeat for 15s</span>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {open && (
+            {open && !job.replay && (
               <div
                 className="flex rounded-md border border-line p-0.5 text-sm"
                 role="radiogroup"
@@ -216,7 +283,7 @@ export default function Hunt() {
                 ))}
               </div>
             )}
-            {active && d.fixing && !paused && (
+            {active && d.fixing && !paused && !job.replay && (
               <button
                 onClick={job.pause}
                 title="Pause before the next fix attempt. Then resume, stop, or restore an earlier attempt."
@@ -241,6 +308,11 @@ export default function Hunt() {
             </button>
           </div>
         </div>
+        {job.notice && (
+          <div role="status" className="border-b border-moon/40 bg-moon/10 px-6 py-2 text-sm text-bone">
+            {job.notice}
+          </div>
+        )}
         {job.error && (
           <div className="flex items-center justify-between gap-3 border-b border-ember/50 bg-blood/10 px-6 py-2 text-sm">
             <span className="text-ember">{job.error}</span>

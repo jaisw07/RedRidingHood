@@ -81,7 +81,7 @@ export function ToolCard({ pair }: { pair: ToolPair }) {
 const MODEL_ERROR: Record<string, { title: string; hint: string }> = {
   RATE_LIMITED: {
     title: "Out of model quota",
-    hint: "The free model quota ran out. This is about us, not your CI. Try again later.",
+    hint: "The free model quota ran out. This is about us, not your CI. Try again later, or watch a recorded hunt.",
   },
   TIMEOUT: { title: "Model timed out", hint: "The model was too slow to answer. Try again in a minute." },
   MODEL_ERROR: { title: "Model error", hint: "The model failed before it could decide. Try again." },
@@ -93,6 +93,12 @@ function ModelErrorNote({ code }: { code: string }) {
     <div role="status" className="mt-3 rounded border border-lantern/60 bg-lantern/10 px-3 py-2 text-sm">
       <div className="font-semibold text-lantern">{m.title}</div>
       <div className="text-bone/90">{m.hint}</div>
+      {code === "RATE_LIMITED" && (
+        // A full load, so /hunt opens fresh on its home view with Replay picked.
+        <a href="/hunt?mode=replay" className="mt-1 inline-block text-moon underline underline-offset-2 hover:text-bone">
+          Watch it in Replay
+        </a>
+      )}
     </div>
   );
 }
