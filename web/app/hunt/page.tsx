@@ -6,6 +6,7 @@ import { Log } from "@/components/Log";
 import { Rail } from "@/components/Rail";
 import { derive, type NodeId } from "@/lib/derive";
 import { useSettings } from "@/lib/settings";
+import { useEventSounds } from "@/lib/sound";
 import type { ApprovalMode } from "@/lib/types";
 import { useJob } from "@/lib/useJob";
 
@@ -44,6 +45,7 @@ export default function Hunt() {
   const [following, setFollowing] = useState(true);
   const now = useNow();
   const d = useMemo(() => derive(job.events, job.status), [job.events, job.status]);
+  useEventSounds(job.events, job.jobId);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
 

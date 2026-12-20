@@ -72,3 +72,27 @@ body {
 /* A new log section arrives */
 .section-in { animation: section-in 0.35s ease-out; }
 @keyframes section-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* Landing: the lantern beam. A dark veil over the log with a warm hole at (--beam-x, --beam-y). */
+.landing-shade {
+  --beam-x: 50%;
+  --beam-y: 0px;
+  background:
+    radial-gradient(ellipse 34% 30px at var(--beam-x) var(--beam-y), #f2b5442e 0%, #f2b54414 45%, transparent 100%),
+    radial-gradient(ellipse 55% 64px at var(--beam-x) var(--beam-y), transparent 0%, transparent 35%, #0e1311d9 100%);
+  mix-blend-mode: normal;
+}
+.landing-lit { background: #f0445b1f; box-shadow: inset 3px 0 0 var(--ember); }
+
+/* The verdict stamp lands once */
+.landing-stamp { animation: stamp 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes stamp {
+  from { opacity: 0; transform: scale(2.2) rotate(6deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* The art: the lantern flickers, the eyes in the trees blink now and then */
+.hood-lantern { animation: flicker 2.4s steps(1) infinite; text-shadow: 0 0 8px #f2b544, 0 0 18px #f2b54488; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 37% { opacity: 0.75; } 41% { opacity: 1; } 68% { opacity: 0.85; } }
+.hood-eyes { animation: blink 6s infinite; text-shadow: 0 0 6px #f0445b; }
+@keyframes blink { 0%, 92%, 100% { opacity: 1; } 94%, 97% { opacity: 0; } }

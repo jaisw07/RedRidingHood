@@ -71,6 +71,9 @@ export default function How() {
         >
           Start a hunt
         </Link>
+        <Link href="/?intro" className="ml-6 text-fog underline-offset-4 hover:text-bone hover:underline">
+          Watch the intro again
+        </Link>
       </div>
     </main>
   );

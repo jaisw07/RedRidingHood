@@ -16,6 +16,8 @@
 
 ## Design decisions
 
-- The layout was the user's pick: flowchart on the left, node detail and full log on the right, top bar always visible. Keep it.
-- Theme, fonts, palette and sound are specified in `PLAN.md` §22. Sound, art and the splash screen are Sunday PM polish, and the first thing to cut if time runs short.
+- The design is in `PLAN.md` §22 ("night woods"): palette, fonts, routes, job-page layout, landing and sound. Keep to it.
+- The job page does not scroll: step rail on the left, sectioned log on the right, job bar on top.
+- `/` is the landing page; it sends returning visitors to `/hunt` (localStorage `rrh-entered`; `/?intro` forces it).
+- Sound lives in `lib/sound.tsx`. Add a blip for a new event type in `blipFor`; buttons with `data-silent` skip the click sound.
 - The demo case run IDs shown in the UI must match the live runs on the demo repo. Update them whenever a case gets a new run.

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { SoundToggle } from "@/components/SoundToggle";
 import { useSettings } from "@/lib/settings";
 
 const NAV = [
@@ -15,6 +16,7 @@ export const HOME_EVENT = "rrh:home";
 
 export function Header() {
   const path = usePathname();
+  if (path === "/") return null; // the landing page has its own chrome
   const goHome = () => {
     if (path === "/hunt") window.dispatchEvent(new Event(HOME_EVENT));
   };
@@ -40,7 +42,8 @@ export function Header() {
           );
         })}
       </nav>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
+        <SoundToggle />
         <Gear />
       </div>
     </header>

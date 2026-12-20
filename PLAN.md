@@ -320,12 +320,13 @@ Keep the face cam visible the whole time. **Keep a log of one AI-generated bug w
 
 ## 22. Design theme
 
-**Vibe:** scary Red Riding Hood meets cyberpunk. Opera GX style audio and visual feedback.
+Agreed on 20 Dec, after user feedback on the first theme (graph too tall, step view hard to read, font hard to read, log with no hierarchy, crammed header). Replaces the earlier cyberpunk plan.
 
-- **Splash:** "Enter the woods" button. The click unlocks audio (browsers block autoplay) and opens the app. Skipped on reload (localStorage).
-- **Sound:** on by default after the splash. Hover and click blips are made in code (Web Audio), with a different pitch per event (approve, reject, CI pass, CI fail). The ambient loop is a CC0 track (Pixabay / freesound).
-- **Palette:** black base, blood red for danger, fail and brand, bone white text, **cyan** for live and pass states.
-- **Fonts:** `UnifrakturCook` for the logo only, `Chakra Petch` for the UI, `JetBrains Mono` for logs and code.
-- **Art:** SVG hood and wolf silhouettes, plus CSS/canvas effects: rain, embers, glitch, scanlines.
-- **Comfort:** respect `prefers-reduced-motion`. The mute button is always visible, with a volume slider. Mute and volume are saved across reloads.
-- **When:** tokens and fonts go into the Sat thin slice. Sound, art and the splash come in Sun PM polish, and they are the first thing cut if time runs short.
+- **Palette "night woods"** (tokens in `web/app/globals.css`): pine-ink base `#0e1311`, panels `#141a17`, lines `#2a3430`, hood red `#c8102e` (brand, fail), ember `#f0445b` (fail text), bone `#efe7da` text, fog `#9aa69f` muted, moon `#cfe0ff` (live, links), lantern `#f2b544` (needs you), moss `#8fbf8a` (pass, always with an icon). No cyan, no scanlines.
+- **Fonts:** Atkinson Hyperlegible Next (UI), Atkinson Hyperlegible Mono (logs), UnifrakturCook (logo only).
+- **Copy:** sentence case. No all-caps labels.
+- **Routes:** `/` landing, `/hunt` start page (a job lives at `/hunt?job=<id>`), `/how`.
+- **Header:** logo, Hunt, How it works, mute + volume, Settings popover (panel size, approval mode; localStorage). Hidden on `/`.
+- **Job page:** the page does not scroll. Left: a compact step rail that always fits the screen. Right: the log, in numbered phase sections, that follows the live step, with a "Jump to live" chip when you scroll away. A job bar holds status, elapsed time, mode switch, Pause, Stop and New hunt. Below `lg` the rail is hidden.
+- **Landing `/`:** the real failing log of the demo regression run streams in; a lantern beam sweeps down it and settles on the error line; a "regression" stamp lands. Then "Enter the woods". Original ASCII art of the hood with a lantern, and eyes in the trees. The click unlocks audio and sets `rrh-entered`, so later visits go straight to `/hunt` (`/?intro` shows it again). Click anywhere or "Skip intro" jumps to the end. Reduced motion shows the end frame.
+- **Sound** (`web/lib/sound.tsx`): all synthesized with Web Audio, no audio files. A low wind + drone bed, a soft click on every button, and one blip per batch of job events (needs you, CI pass/fail, verdict, approve/reject, tool tick). Replayed history stays silent. Mute and volume persist. Before any click the browser blocks audio, so the first click anywhere unlocks it.
