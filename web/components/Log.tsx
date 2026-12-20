@@ -2,6 +2,7 @@
 
 import type { Derived, NodeId, NodeState } from "@/lib/derive";
 import type { JobEvent, JobStatus } from "@/lib/types";
+import { Markdown } from "./Markdown";
 import { RepoMapCard } from "./RepoMap";
 import {
   ApprovalCard,
@@ -183,7 +184,7 @@ export function Log({
         return (
           <Panel key={it.key}>
             <div className="text-sm font-semibold text-fog">{ev.type === "analyst" ? "Log analyst" : "Investigator"}</div>
-            <div className="mt-1 whitespace-pre-wrap text-bone/95">{ev.text}</div>
+            <Markdown className="mt-1 text-bone/95" text={ev.text ?? ""} />
           </Panel>
         );
       case "warning":

@@ -184,31 +184,42 @@ def mermaid(
     """
     files = sorted({x for e in edges for x in e} | set(nodes or []))
 
-    def group(level: int):
-        if level == 0:
+    def group(depth: int):
+        """depth 0: one node per file; depth d: one node per folder, cut to its first d parts."""
+        if depth == 0:
             return {f: f for f in files}
-        if level == 1:
-            return {f: posixpath.dirname(f) or "(root)" for f in files}
-        return {f: f.split("/")[0] if "/" in f else "(root)" for f in files}
+        return {f: "/".join(posixpath.dirname(f).split("/")[:depth]) or "(root)" for f in files}
 
+    # Collapse one folder level at a time, so a src/ layout keeps its packages instead of one box.
     level = 0
     g = group(0)
-    while len(set(g.values())) > max_nodes and level < 2:
-        level += 1
-        g = group(level)
+    deepest = max((f.count("/") for f in files), default=0)
+    for depth in range(deepest, 0, -1):
+        if len(set(g.values())) <= max_nodes:
+            break
+        level, g = depth, group(depth)
 
     groups = sorted(set(g.values()))
     gid = {name: f"n{i}" for i, name in enumerate(groups)}
     ids = {f: gid[g[f]] for f in files}
     lines = ["flowchart LR"]
     if level:
-        lines.append(f"  %% collapsed to {'folders' if level == 1 else 'top-level folders'}: {len(files)} modules")
+        lines.append(f"  %% collapsed to folders ({level} levels deep): {len(files)} modules")
+    # Drop the folder prefix every node shares (src/google/adk/...), so labels stay short.
+    common = posixpath.commonpath(groups) if len(groups) > 1 and all(x != "(root)" for x in groups) else ""
+    if common and common in groups:  # one node IS the prefix: keep the parent so it still has a name
+        common = posixpath.dirname(common)
+    if common:
+        lines.append(f"  %% paths relative to {common}/")
     for name in groups:
         members = [f for f in files if g[f] == name]
-        label = name if level == 0 else f"{name}/ ({len(members)})"
+        short = name[len(common) + 1 :] if common else name
+        label = short if level == 0 else f"{short}/ ({len(members)})"
         lines.append(f'  {gid[name]}["{_label(label)}"]')
-    gedges = sorted({(ids[a], ids[b]) for a, b in edges if ids[a] != ids[b]})
-    lines += [f"  {a} --> {b}" for a, b in gedges[:max_edges]]
+    # When there are too many arrows, keep the ones that carry the most file-level imports.
+    weight = Counter((ids[a], ids[b]) for a, b in edges if ids[a] != ids[b])
+    gedges = sorted(weight, key=lambda e: (-weight[e], e))
+    lines += [f"  {a} --> {b}" for a, b in sorted(gedges[:max_edges])]
     if len(gedges) > max_edges:
         lines.append(f"  %% {len(gedges) - max_edges} more edges not drawn")
     tests = [gid[n] for n in groups if all(is_test_path(f) for f in files if g[f] == n)]
@@ -273,17 +284,29 @@ async def fetch_snapshot(gh: GitHub, full: str, sha: str) -> tuple[list[str], di
         notes.append(f"Python sources not fetched ({e.code}); no import graph")
         return paths, sources, notes
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
-        for m in tar:
-            if len(sources) >= MAX_PY_FILES:
-                notes.append(f"import graph covers the first {MAX_PY_FILES} Python files only")
-                break
+        members = []
+        for m in tar.getmembers():
             name = m.name.split("/", 1)[1] if "/" in m.name else ""
-            if not (m.isfile() and name.endswith(".py")) or m.size > MAX_PY_BYTES or _SKIP_DIR.search(name):
-                continue
+            if m.isfile() and name.endswith(".py") and m.size <= MAX_PY_BYTES and not _SKIP_DIR.search(name):
+                members.append((name, m))
+        if len(members) > MAX_PY_FILES:
+            notes.append(f"import graph covers {MAX_PY_FILES} of {len(members)} Python files, library code first")
+        # The library first, then tests, then samples and docs: a repo full of examples must not crowd out src/.
+        members.sort(key=lambda nm: (_py_rank(nm[0]), nm[0].count("/"), nm[0]))
+        for name, m in members[:MAX_PY_FILES]:
             f = tar.extractfile(m)
             if f:
                 sources[name] = f.read().decode("utf-8", errors="replace")
     return paths, sources, notes
+
+
+_EXTRA_DIR = re.compile(r"(^|/)(samples?|examples?|contributing|docs?|benchmarks?|scripts?|tutorials?|notebooks?)/")
+
+
+def _py_rank(path: str) -> int:
+    if _EXTRA_DIR.search(path):
+        return 2
+    return 1 if is_test_path(path) else 0
 
 
 # ---------------------------------------------------------------- the tool (cached per repo + commit)

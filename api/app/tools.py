@@ -68,19 +68,29 @@ class _Ctx:
         return bad
 
     @property
+    def prs(self) -> list[dict]:
+        """PRs into this repo. GitHub also lists PRs from forks whose head is this branch (e.g. a fork's
+        PR #1 merging upstream main into the fork); their numbers mean nothing here, so drop them."""
+        repo_id = (self.run.get("repository") or {}).get("id")
+        return [
+            p for p in self.run.get("pull_requests") or []
+            if repo_id is None or ((p.get("base") or {}).get("repo") or {}).get("id") == repo_id
+        ]
+
+    @property
     def pr_number(self) -> int | None:
-        prs = self.run.get("pull_requests") or []
+        prs = self.prs
         return prs[0]["number"] if prs else None
 
     @property
     def base_sha(self) -> str:
         """The PR's base commit as of this run (frozen at failure time); else the base branch name."""
-        prs = self.run.get("pull_requests") or []
+        prs = self.prs
         return prs[0]["base"].get("sha") or self.base_branch if prs else self.base_branch
 
     @property
     def base_branch(self) -> str:
-        prs = self.run.get("pull_requests") or []
+        prs = self.prs
         if prs:
             return prs[0]["base"]["ref"]
         return self.run.get("repository", {}).get("default_branch", "main")

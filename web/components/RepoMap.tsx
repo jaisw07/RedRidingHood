@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import type { RepoMap } from "@/lib/types";
 import { Panel } from "./cards";
+import { Markdown } from "./Markdown";
 
 // Mermaid is large: load it only when a map is on screen.
 let mermaidReady: Promise<typeof import("mermaid").default> | null = null;
@@ -82,7 +83,12 @@ export function RepoMapCard({ map, suspects = [] }: { map: RepoMap; suspects?: s
       <div className="mt-3 text-sm font-semibold text-fog">
         nav.md <span className="normal-case tracking-normal">({map.nav_source})</span>
       </div>
-      <div className="mt-1 whitespace-pre-wrap text-sm text-bone/95">{map.nav}</div>
+      {map.nav_source === "deterministic" ? (
+        // the fallback is the raw tree listing: indentation matters, so no markdown
+        <pre className="mt-1 whitespace-pre-wrap font-mono text-xs text-bone/95">{map.nav}</pre>
+      ) : (
+        <Markdown className="mt-1 text-sm text-bone/95" text={map.nav} />
+      )}
       {chart ? (
         <>
           <div className="mt-3 text-sm font-semibold text-fog">

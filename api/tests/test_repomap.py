@@ -104,3 +104,18 @@ def test_build_repo_map_python_vs_other():
     assert js["stack"] == "typescript"
     assert js["mermaid"] is None and js["edges"] == []
     assert "package.json" in js["text"]
+
+
+def test_mermaid_collapses_one_folder_level_at_a_time():
+    # a src/ layout: top-level folders would give one box; package folders give a real graph
+    edges = [(f"src/lib/p{i}/m{j}.py", f"src/lib/core/x{j}.py") for i in range(8) for j in range(6)]
+    chart, ids = mermaid(edges, max_nodes=20)
+    assert "collapsed" in chart
+    assert ids["src/lib/p1/m0.py"] != ids["src/lib/p2/m0.py"]
+    assert '"p1/ (6)"' in chart  # the shared src/lib/ prefix is dropped from labels
+
+
+def test_library_code_ranks_before_tests_and_samples():
+    from app.repomap import _py_rank
+
+    assert _py_rank("src/pkg/a.py") < _py_rank("tests/test_a.py") < _py_rank("contributing/samples/x/agent.py")

@@ -13,6 +13,7 @@ httpx call covers them and no extra SDK lands in the 512 MB image.
 """
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -215,7 +216,46 @@ def parse_vote(text: str) -> PanelVote:
     return PanelVote.model_validate(json.loads(m.group(0)))
 
 
+def _trace(member: Member, system: str, user: str):
+    """A Langfuse generation for one reviewer call. Raw httpx skips the LangChain callback, so log it by hand.
+    It nests under the current graph step, since the callback handler sets the trace context there."""
+    if not (settings.langfuse_public_key and settings.langfuse_secret_key):
+        return contextlib.nullcontext(None)
+    try:
+        from langfuse import get_client
+
+        return get_client().start_as_current_observation(
+            as_type="generation",
+            name=f"panel:{member.name}",
+            model=member.model,
+            model_parameters={"temperature": 0, "host": member.host},
+            input=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+        )
+    except Exception:  # observability must never break a review  # noqa: BLE001
+        return contextlib.nullcontext(None)
+
+
 async def http_call(member: Member, system: str, user: str, keys: dict[str, str] | None = None) -> str:
+    with _trace(member, system, user) as gen:
+        try:
+            text, usage = await _post(member, system, user, keys)
+        except Exception as e:
+            if gen:
+                gen.update(level="ERROR", status_message=str(e)[:200])
+            raise
+        if gen:
+            gen.update(
+                output=text,
+                usage_details={
+                    "input": usage.get("prompt_tokens", 0),
+                    "output": usage.get("completion_tokens", 0),
+                    "total": usage.get("total_tokens", 0),
+                },
+            )
+        return text
+
+
+async def _post(member: Member, system: str, user: str, keys: dict[str, str] | None) -> tuple[str, dict]:
     keys = keys if keys is not None else host_keys()
     body = {
         "model": member.model,
@@ -235,7 +275,7 @@ async def http_call(member: Member, system: str, user: str, keys: dict[str, str]
     data = r.json()
     if "choices" not in data:  # OpenRouter reports upstream errors in a 200 body
         raise RuntimeError(f"UPSTREAM: {str(data.get('error', data))[:120]}")
-    return data["choices"][0]["message"].get("content") or ""
+    return data["choices"][0]["message"].get("content") or "", data.get("usage") or {}
 
 
 async def _one(member: Member, subject: str, issued: dict[str, dict], call: Call, system: str) -> MemberResult:
