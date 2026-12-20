@@ -2,7 +2,21 @@
 
 import type { JobEvent, JobStatus } from "@/lib/types";
 import { RepoMapCard } from "./RepoMap";
-import { ApprovalCard, Panel, PanelCard, ToolCard, type ToolPair, VerdictCard } from "./cards";
+import {
+  ApprovalCard,
+  CiResultCard,
+  CiWaitCard,
+  FixAttemptCard,
+  FixPlanCard,
+  FixResultCard,
+  Panel,
+  PanelCard,
+  PolicyLine,
+  SandboxPushLine,
+  ToolCard,
+  type ToolPair,
+  VerdictCard,
+} from "./cards";
 
 type Item =
   | { kind: "tool"; key: string; pair: ToolPair }
@@ -11,7 +25,11 @@ type Item =
 function group(events: JobEvent[]): Item[] {
   const items: Item[] = [];
   const byId = new Map<string, ToolPair>();
+  // CI heartbeats arrive every poll: keep only the newest one per attempt.
+  const lastWait = new Map<number, number | undefined>();
+  for (const ev of events) if (ev.type === "ci_wait") lastWait.set(ev.n, ev.seq);
   for (const ev of events) {
+    if (ev.type === "ci_wait" && lastWait.get(ev.n) !== ev.seq) continue;
     if (ev.type === "tool_call") {
       const pair: ToolPair = { call: ev };
       byId.set(ev.id, pair);
@@ -39,8 +57,10 @@ export function Timeline({
 }) {
   const items = group(events);
   const lastApproval = [...events].reverse().find((e) => e.type === "approval_required");
-  const panelEv = events.find((e) => e.type === "panel");
-  const cappedTo = panelEv && panelEv.type === "panel" ? panelEv.confidence_capped : null;
+  const panelEv = events.find((e) => e.type === "panel" && e.stage !== "patch");
+  const cappedTo = panelEv && panelEv.type === "panel" ? (panelEv.confidence_capped ?? null) : null;
+  const ciDone = new Set(events.flatMap((e) => (e.type === "ci_result" ? [e.n] : [])));
+  const running = status === "running" || status === "queued";
   const decided = lastApproval && events.some((e) => e.type === "decision" && (e.seq ?? 0) > (lastApproval.seq ?? 0));
 
   return (
@@ -88,7 +108,21 @@ export function Timeline({
           case "verdict":
             return <VerdictCard key={it.key} verdict={ev.verdict} cited={ev.cited} cappedTo={cappedTo} />;
           case "panel":
-            return <PanelCard key={it.key} decision={ev.decision} warning={ev.warning} />;
+            return <PanelCard key={it.key} decision={ev.decision} warning={ev.warning} stage={ev.stage} />;
+          case "fix_plan":
+            return <FixPlanCard key={it.key} plan={ev.plan} />;
+          case "fix_attempt":
+            return <FixAttemptCard key={it.key} ev={ev} />;
+          case "policy":
+            return <PolicyLine key={it.key} ev={ev} />;
+          case "sandbox_push":
+            return <SandboxPushLine key={it.key} ev={ev} />;
+          case "ci_wait":
+            return <CiWaitCard key={it.key} ev={ev} live={running && !ciDone.has(ev.n)} />;
+          case "ci_result":
+            return <CiResultCard key={it.key} ev={ev} />;
+          case "fix_result":
+            return <FixResultCard key={it.key} ev={ev} />;
           case "approval_required":
             return (
               <ApprovalCard

@@ -98,6 +98,30 @@ export function Flow({
   const me = d.byNode.repo_mapper.find((e) => e.type === "repo_map");
   const mapBadge = me && me.type === "repo_map" ? `${me.stack} · ${me.files} files` : undefined;
   const loopLive = st.tools === "active" || st.investigator === "active";
+  const loopFix = st.fixer === "active" || st.sandbox === "active" || st.policy === "active";
+  const pol = d.byNode.policy.filter((e) => e.type === "policy");
+  const lastPol = pol[pol.length - 1];
+  const policyBadge =
+    lastPol && lastPol.type === "policy"
+      ? lastPol.blocked.length
+        ? "blocked"
+        : lastPol.needs_approval.length
+          ? "needs you"
+          : "clear"
+      : undefined;
+  const ci = d.byNode.sandbox.filter((e) => e.type === "ci_result" || e.type === "ci_wait");
+  const lastCi = ci[ci.length - 1];
+  const ciBadge = !lastCi
+    ? undefined
+    : lastCi.type === "ci_result"
+      ? lastCi.passed
+        ? "CI passed"
+        : "CI failed"
+      : `CI ${lastCi.elapsed_s}s`;
+  const pp = d.byNode.review_patch.find((e) => e.type === "panel");
+  const patchBadge = pp && pp.type === "panel" ? `${pp.decision.outcome} ${pp.decision.approve}/${pp.decision.valid}` : undefined;
+  const fr = d.byNode.finish.find((e) => e.type === "fix_result");
+  const resultBadge = fr && fr.type === "fix_result" ? fr.status : undefined;
 
   return (
     <div className="flex flex-col">
@@ -120,12 +144,32 @@ export function Flow({
       {box("verdict")}
       <Edge live={live("gate")} />
       {box("gate", gateRetries ? `${gateRetries} rejected` : undefined)}
+      <Edge live={live("planner")} />
+      {box("planner")}
       <Edge live={live("panel")} />
       {box("panel", panelBadge)}
       <Edge live={live("approval")} />
       {box("approval")}
-      <Edge live={live("execute")} />
-      {box("execute")}
+      <Edge live={live("fixer") || live("execute")} />
+      {/* Two ways out of your call: the sandbox fix loop, or a rerun / report. */}
+      <div className="grid grid-cols-[1fr_auto] gap-2">
+        <div className={`flex flex-col border border-dashed p-2 ${d.fixing ? "border-blood/50" : "border-fog/15"}`}>
+          <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-fog">
+            <span>fix loop · bot fork</span>
+            <span className={loopFix ? "animate-pulse text-cyan" : ""}>↺ max 3</span>
+          </div>
+          {box("fixer", d.attempts ? `attempt ${d.attempts}/3` : undefined)}
+          <Edge live={live("policy")} />
+          {box("policy", policyBadge)}
+          <Edge live={live("sandbox")} />
+          {box("sandbox", ciBadge)}
+          <Edge live={live("review_patch")} />
+          {box("review_patch", patchBadge)}
+          <Edge live={live("finish")} />
+          {box("finish", resultBadge)}
+        </div>
+        <div className="w-40">{box("execute")}</div>
+      </div>
     </div>
   );
 }

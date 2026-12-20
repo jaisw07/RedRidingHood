@@ -10,8 +10,14 @@ export type NodeId =
   | "tools"
   | "verdict"
   | "gate"
+  | "planner"
   | "panel"
   | "approval"
+  | "fixer"
+  | "policy"
+  | "sandbox"
+  | "review_patch"
+  | "finish"
   | "execute";
 
 export type NodeState = "pending" | "active" | "done" | "warn" | "fail" | "waiting";
@@ -31,15 +37,42 @@ export const NODES: FlowNode[] = [
   { id: "tools", title: "MCP tools", who: "read-only", blurb: "Logs, diff, files, main branch, deps" },
   { id: "verdict", title: "Verdict", who: "main model", blurb: "Category + confidence + evidence IDs" },
   { id: "gate", title: "Evidence gate", who: "code, no LLM", blurb: "Reject made-up or wrong-kind evidence" },
+  { id: "planner", title: "Fix planner", who: "main model", blurb: "A short plan you approve before any edit" },
   { id: "panel", title: "Reviewer panel", who: "3 model families", blurb: "Independent votes; code counts them" },
   { id: "approval", title: "Your call", who: "human", blurb: "Approve or reject the next action" },
-  { id: "execute", title: "Executor", who: "code", blurb: "Rerun or sandbox fix (after approval)" },
+  { id: "fixer", title: "Fixer", who: "main model", blurb: "Proposes edits only; code applies them" },
+  { id: "policy", title: "Policy gate", who: "code, no LLM", blurb: "No tests, workflows or secrets; size cap" },
+  { id: "sandbox", title: "Sandbox CI", who: "bot fork", blurb: "One commit per attempt, real GitHub CI" },
+  { id: "review_patch", title: "Patch review", who: "3 model families", blurb: "Panel votes on the final patch" },
+  { id: "finish", title: "Result", who: "code", blurb: "Compare link; you open the PR yourself" },
+  { id: "execute", title: "Executor", who: "code", blurb: "Rerun or report (after approval)" },
 ];
+
+const DIAGNOSIS = new Set<NodeId>(["intake", "log_analyst", "repo_mapper", "investigator", "tools", "verdict", "gate", "panel"]);
+
+const STEP_NODE: Record<string, NodeId> = {
+  push: "sandbox",
+  wait_ci: "sandbox",
+  judge: "fixer",
+  patch_approval: "approval",
+};
 
 export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
   switch (ev.type) {
     case "step":
-      return (ev.node as NodeId) ?? current;
+      return STEP_NODE[ev.node] ?? (ev.node as NodeId) ?? current;
+    case "fix_plan":
+      return "planner";
+    case "fix_attempt":
+      return "fixer";
+    case "policy":
+      return "policy";
+    case "sandbox_push":
+    case "ci_wait":
+    case "ci_result":
+      return "sandbox";
+    case "fix_result":
+      return "finish";
     case "tool_call":
     case "tool_result":
       if (ev.id.startsWith("intake_")) return "intake";
@@ -55,7 +88,7 @@ export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
     case "verdict":
       return "verdict";
     case "panel":
-      return "panel";
+      return ev.stage === "patch" ? "review_patch" : "panel";
     case "approval_required":
     case "decision":
       return "approval";
@@ -64,6 +97,12 @@ export function nodeOf(ev: JobEvent, current: NodeId): NodeId {
   }
 }
 
+// Events that move "where the agent is now" (others can arrive from parallel nodes).
+const MOVES = new Set<JobEvent["type"]>([
+  "step", "tool_call", "gate", "verdict", "panel", "approval_required", "fix_plan", "fix_attempt", "policy",
+  "sandbox_push", "ci_wait", "ci_result", "fix_result",
+]);
+
 export interface Derived {
   byNode: Record<NodeId, JobEvent[]>;
   state: Record<NodeId, NodeState>;
@@ -71,6 +110,8 @@ export interface Derived {
   toolCalls: number;
   evidence: number;
   rounds: number;
+  attempts: number; // fix attempts started
+  fixing: boolean; // the job went down the fix loop (vs rerun/report)
 }
 
 export function derive(events: JobEvent[], status: JobStatus | null): Derived {
@@ -81,19 +122,22 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
   let evidence = 0;
   let rounds = 0;
   let seen = false;
+  let attempts = 0;
   for (const ev of events) {
     if (ev.type === "status" || ev.type === "heartbeat" || ev.type === "end") continue;
     seen = true;
-    let n: NodeId = afterDecision && ev.type !== "decision" ? "execute" : nodeOf(ev, current);
+    let n: NodeId = nodeOf(ev, current);
+    // After your first decision, anything that isn't a fix-loop node is the executor's work.
+    if (afterDecision && DIAGNOSIS.has(n)) n = "execute";
+    if (!byNode[n]) n = current; // an unknown step node name
     if (ev.type === "stopped" || ev.type === "error") n = current;
     byNode[n].push(ev);
-    if (ev.type === "step" || ev.type === "tool_call" || ev.type === "gate" || ev.type === "verdict" || ev.type === "panel" || ev.type === "approval_required") {
-      current = n;
-    }
+    if (MOVES.has(ev.type)) current = n;
     if (ev.type === "decision") afterDecision = true;
     if (ev.type === "tool_call" && n === "tools") toolCalls++;
     if (ev.type === "tool_result") evidence += ev.evidence.length;
     if (ev.type === "step" && ev.node === "investigator") rounds++;
+    if (ev.type === "fix_attempt") attempts = Math.max(attempts, ev.n);
   }
 
   const state = {} as Record<NodeId, NodeState>;
@@ -110,6 +154,21 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
       const p = evs.find((e) => e.type === "panel");
       if (p && p.type === "panel" && p.decision.outcome !== "pass" && p.decision.outcome !== "skipped") s = p.decision.outcome === "veto" ? "fail" : "warn";
     }
+    if (n === "fixer" && evs.some((e) => e.type === "fix_attempt" && !e.ok)) s = "warn";
+    if (n === "policy" && evs.some((e) => e.type === "policy" && e.blocked.length)) s = "warn";
+    if (n === "sandbox") {
+      const res = evs.filter((e) => e.type === "ci_result");
+      const last = res[res.length - 1];
+      if (last && last.type === "ci_result") s = last.passed ? (res.length > 1 ? "warn" : "done") : "warn";
+    }
+    if (n === "review_patch") {
+      const p = evs.find((e) => e.type === "panel");
+      if (p && p.type === "panel" && p.decision.outcome !== "pass" && p.decision.outcome !== "skipped") s = p.decision.outcome === "veto" ? "fail" : "warn";
+    }
+    if (n === "finish") {
+      const r = evs.find((e) => e.type === "fix_result");
+      if (r && r.type === "fix_result" && r.status !== "passed") s = r.status === "rejected" ? "warn" : "fail";
+    }
     if (evs.some((e) => e.type === "error" || (e.type === "tool_result" && !e.ok))) s = s === "done" ? "warn" : s;
     if (evs.some((e) => e.type === "error")) s = "fail";
     state[n] = s;
@@ -125,5 +184,6 @@ export function derive(events: JobEvent[], status: JobStatus | null): Derived {
   if (status === "stopped" || status === "failed") {
     if (state[current] === "done" || state[current] === "active") state[current] = "fail";
   }
-  return { byNode, state, current: seen ? current : null, toolCalls, evidence, rounds };
+  const fixing = ["fixer", "policy", "sandbox", "review_patch", "finish"].some((k) => byNode[k as NodeId].length > 0);
+  return { byNode, state, current: seen ? current : null, toolCalls, evidence, rounds, attempts, fixing };
 }

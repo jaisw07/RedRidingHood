@@ -30,13 +30,57 @@ export interface Evidence {
   text: string;
 }
 
+export interface FixPlan {
+  summary: string;
+  steps: string[];
+  files: string[];
+  risks: string;
+}
+
+export interface FileChange {
+  path: string;
+  before: string | null;
+  after: string | null;
+  reason: string;
+}
+
+export interface PatchCheck {
+  blocked: string[];
+  needs_approval: string[];
+}
+
+export type ApprovalMode = "plan" | "each_push";
+
 export interface ProposedAction {
-  kind: "fix_plan" | "rerun" | "report" | "choose_test_fix";
+  kind: "fix_plan" | "rerun" | "report" | "choose_test_fix" | "patch";
   title: string;
   detail: string;
   options: string[];
   panel?: PanelDecision | null;
+  plan?: FixPlan | null; // fix_plan: the plan you approve; the fixer must follow it
+  diff?: string | null; // patch: the applied diff you approve
 }
+
+export interface CiStep {
+  name: string;
+  status: string | null;
+  conclusion: string | null;
+}
+
+export interface CiJob extends CiStep {
+  steps: CiStep[];
+}
+
+export interface FixAttempt {
+  n: number;
+  note: string;
+  passed: boolean | null;
+  result: string | null;
+  run_url: string | null;
+  sha: string | null;
+}
+
+export type FixStatus = "passed" | "stopped" | "rejected" | "error";
 
 export interface PanelVote {
   vote: "approve" | "reject" | "unsure";
@@ -113,7 +157,46 @@ export type JobEvent = Base &
     | { type: "warning"; text: string }
     | { type: "gate"; ok: boolean; text: string; errors?: string[] }
     | { type: "verdict"; verdict: Verdict; cited: Evidence[] }
-    | { type: "panel"; decision: PanelDecision; warning: string | null; confidence_capped: Confidence | null }
+    | {
+        type: "panel";
+        decision: PanelDecision;
+        warning?: string | null;
+        confidence_capped?: Confidence | null;
+        stage?: "verdict" | "patch";
+      }
+    | { type: "fix_plan"; plan: FixPlan; files: string[] }
+    | { type: "fix_attempt"; n: number; ok: boolean; text: string; diff?: string; paths?: string[] }
+    | { type: "policy"; blocked: string[]; needs_approval: string[] }
+    | { type: "sandbox_push"; n: number; sha: string; commit_url: string; run_url: string; trigger: string }
+    | {
+        type: "ci_wait";
+        n: number;
+        max: number;
+        run_url: string;
+        status: string | null;
+        elapsed_s: number;
+        jobs: CiJob[];
+        budget: { time_left_s: number; tokens_left: number; attempts_left: number };
+      }
+    | {
+        type: "ci_result";
+        n: number;
+        passed: boolean;
+        result: string;
+        run_url: string;
+        fingerprint: string | null;
+        excerpt: string | null;
+      }
+    | {
+        type: "fix_result";
+        status: FixStatus;
+        reason: string | null;
+        attempts: FixAttempt[];
+        diff: string | null;
+        panel: PanelDecision | null;
+        branch_url?: string;
+        compare_url?: string;
+      }
     | { type: "approval_required"; proposal: ProposedAction }
     | { type: "decision"; choice: string; note?: string | null }
     | { type: "error"; code: string; text: string }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Flow } from "@/components/Flow";
 import { Timeline } from "@/components/Timeline";
 import { derive, NODES, type NodeId } from "@/lib/derive";
+import type { ApprovalMode } from "@/lib/types";
 import { useJob } from "@/lib/useJob";
 
 const DEMO = "https://github.com/jaisw07/wolfpack/actions/runs/";
@@ -37,6 +38,7 @@ export default function Home() {
   const job = useJob();
   const [url, setUrl] = useState("");
   const [panelSize, setPanelSize] = useState(3);
+  const [mode, setMode] = useState<ApprovalMode>("plan");
   const [picked, setPicked] = useState<NodeId | null>(null);
   const [view, setView] = useState<"step" | "all">("step");
   const now = useNow();
@@ -66,7 +68,7 @@ export default function Home() {
     if (!u.trim()) return;
     setPicked(null);
     setView("step");
-    job.start(u.trim(), panelSize);
+    job.start(u.trim(), panelSize, mode);
   };
 
   const home = () => {
@@ -117,6 +119,20 @@ export default function Home() {
                 ))}
               </select>
               {panelSize === 1 && <span className="text-amber-300">⚠</span>}
+            </label>
+            <label
+              className="flex items-center gap-1.5 font-mono text-xs text-fog"
+              title="Fix loop approvals. Plan: approving the fix plan allows up to 3 sandbox pushes. Each push: every sandbox commit waits for you."
+            >
+              approve
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value as ApprovalMode)}
+                className="border border-blood/40 bg-night px-1 py-2 text-bone outline-none focus:border-cyan"
+              >
+                <option value="plan">plan only</option>
+                <option value="each_push">each push</option>
+              </select>
             </label>
             <button className="border border-blood bg-blood/25 px-5 py-2 font-bold text-bone hover:bg-blood/45">
               {job.jobId ? "New hunt" : "Investigate"}
@@ -193,7 +209,7 @@ export default function Home() {
               {[
                 ["tool calls", d.toolCalls],
                 ["evidence", d.evidence],
-                ["rounds", `${d.rounds}/8`],
+                d.fixing ? ["fix attempts", `${d.attempts}/3`] : ["rounds", `${d.rounds}/8`],
               ].map(([k, v]) => (
                 <div key={k} className="border border-blood/25 bg-night/80 px-2 py-1.5">
                   <div className="text-lg text-bone">{v}</div>

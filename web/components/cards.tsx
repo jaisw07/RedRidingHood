@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Confidence, Evidence, JobEvent, PanelDecision, ProposedAction, Verdict } from "@/lib/types";
+import type { CiJob, Confidence, Evidence, FixPlan, JobEvent, PanelDecision, ProposedAction, Verdict } from "@/lib/types";
 
 const CAT_STYLE: Record<string, string> = {
   regression: "text-ember border-ember",
@@ -148,12 +148,22 @@ const OUTCOME: Record<string, { text: string; cls: string }> = {
 
 const VOTE_CLS: Record<string, string> = { approve: "text-cyan", reject: "text-ember", unsure: "text-amber-300" };
 
-export function PanelCard({ decision, warning }: { decision: PanelDecision; warning?: string | null }) {
+export function PanelCard({
+  decision,
+  warning,
+  stage,
+}: {
+  decision: PanelDecision;
+  warning?: string | null;
+  stage?: "verdict" | "patch";
+}) {
   const o = OUTCOME[decision.outcome];
   return (
     <Panel>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs uppercase tracking-widest text-fog">reviewer panel</span>
+        <span className="text-xs uppercase tracking-widest text-fog">
+          {stage === "patch" ? "reviewer panel · final patch" : "reviewer panel"}
+        </span>
         <span className={`border px-2 py-0.5 font-mono text-sm uppercase ${o.cls}`}>{o.text}</span>
         {decision.outcome !== "skipped" && (
           <span className="font-mono text-xs text-fog">
@@ -216,6 +226,8 @@ export function ApprovalCard({
       <div className="text-xs uppercase tracking-widest text-cyan">{pending ? "needs your approval" : "proposal"}</div>
       <div className="mt-1 font-bold text-bone">{proposal.title}</div>
       <p className="mt-1 text-sm text-bone/90">{proposal.detail}</p>
+      {proposal.plan && <PlanBlock plan={proposal.plan} />}
+      {proposal.diff && <DiffView diff={proposal.diff} />}
       {proposal.panel && proposal.panel.outcome !== "skipped" && (
         <p className={`mt-2 border-l-2 pl-2 text-xs ${proposal.panel.outcome === "pass" ? "border-cyan text-cyan" : "border-amber-300 text-amber-200"}`}>
           {OUTCOME[proposal.panel.outcome].text}: {proposal.panel.reason}
@@ -239,10 +251,268 @@ export function ApprovalCard({
                   : "border-cyan text-cyan hover:bg-cyan/15"
               }`}
             >
-              {busy === o ? "…" : (LABEL[o] ?? o)}
+              {busy === o ? "…" : o === "approve" && proposal.kind === "fix_plan" ? "Approve plan" : o === "approve" && proposal.kind === "patch" ? "Push this patch" : (LABEL[o] ?? o)}
             </button>
           ))}
         </div>
+      )}
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- fix loop
+
+export function PlanBlock({ plan }: { plan: FixPlan }) {
+  return (
+    <div className="mt-2 border-l-2 border-blood/60 pl-3 text-sm">
+      <div className="text-xs uppercase tracking-widest text-fog">fix plan</div>
+      <p className="mt-1 text-bone">{plan.summary}</p>
+      {plan.steps.length > 0 && (
+        <ol className="mt-1 list-decimal pl-5 text-bone/90">
+          {plan.steps.map((st, i) => (
+            <li key={i}>{st}</li>
+          ))}
+        </ol>
+      )}
+      <p className="mt-1 font-mono text-xs text-fog">
+        files: {plan.files.join(", ") || "none"}{" "}
+        <span title="Code checks that the patch touches only these files; anything else needs your OK.">ⓘ</span>
+      </p>
+      {plan.risks && (
+        <p className="mt-1 text-xs text-amber-200">
+          <span className="text-fog">risk: </span>
+          {plan.risks}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function DiffView({ diff, open: startOpen = true }: { diff: string; open?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const lines = diff.replace(/\n$/, "").split("\n");
+  return (
+    <div className="mt-2">
+      <button onClick={() => setOpen(!open)} className="font-mono text-xs text-cyan hover:underline">
+        {open ? "▾" : "▸"} diff ({lines.filter((l) => /^[+-][^+-]/.test(l)).length} changed lines)
+      </button>
+      {open && (
+        <pre className="mt-1 max-h-96 overflow-auto bg-void/80 p-2 font-mono text-xs leading-relaxed">
+          {lines.map((l, i) => (
+            <div
+              key={i}
+              className={
+                l.startsWith("+++") || l.startsWith("---")
+                  ? "text-fog"
+                  : l.startsWith("+")
+                    ? "bg-cyan/10 text-cyan"
+                    : l.startsWith("-")
+                      ? "bg-ember/10 text-ember"
+                      : l.startsWith("@@")
+                        ? "text-amber-200/80"
+                        : "text-bone/80"
+              }
+            >
+              {l || " "}
+            </div>
+          ))}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+export function FixPlanCard({ plan }: { plan: FixPlan }) {
+  return (
+    <Panel>
+      <div className="text-xs uppercase tracking-widest text-fog">planner · drafted for your approval</div>
+      <PlanBlock plan={plan} />
+    </Panel>
+  );
+}
+
+export function FixAttemptCard({ ev }: { ev: Extract<JobEvent, { type: "fix_attempt" }> }) {
+  return (
+    <Panel className={ev.ok ? "" : "border-ember/60"}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs uppercase tracking-widest text-fog">fix attempt {ev.n}</span>
+        <span className={`font-mono text-xs ${ev.ok ? "text-cyan" : "text-ember"}`}>
+          {ev.ok ? "edits applied by code" : "edits rejected by code"}
+        </span>
+      </div>
+      {ev.text && <p className="mt-1 text-sm text-bone/90">{ev.text}</p>}
+      {ev.diff && <DiffView diff={ev.diff} />}
+    </Panel>
+  );
+}
+
+export function PolicyLine({ ev }: { ev: Extract<JobEvent, { type: "policy" }> }) {
+  const clear = !ev.blocked.length && !ev.needs_approval.length;
+  return (
+    <div className={`font-mono text-sm ${ev.blocked.length ? "text-ember" : clear ? "text-cyan" : "text-amber-200"}`}>
+      {ev.blocked.length ? "✗ Policy gate blocked this patch" : clear ? "✓ Policy gate: clear to push" : "! Policy gate: needs your OK"}
+      {[...ev.blocked, ...ev.needs_approval].map((r, i) => (
+        <div key={i} className="pl-4 text-xs text-fog">
+          {r}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SandboxPushLine({ ev }: { ev: Extract<JobEvent, { type: "sandbox_push" }> }) {
+  return (
+    <div className="font-mono text-sm text-cyan">
+      ↑ attempt {ev.n} pushed as{" "}
+      <a href={ev.commit_url} target="_blank" rel="noreferrer" className="underline hover:text-bone">
+        {ev.sha.slice(0, 7)}
+      </a>{" "}
+      ·{" "}
+      <a href={ev.run_url} target="_blank" rel="noreferrer" className="underline hover:text-bone">
+        CI run
+      </a>
+    </div>
+  );
+}
+
+function stepIcon(s: { status: string | null; conclusion: string | null }) {
+  if (s.status !== "completed") return s.status === "in_progress" ? <span className="animate-pulse text-cyan">◉</span> : <span className="text-fog/60">○</span>;
+  if (s.conclusion === "success") return <span className="text-cyan">✓</span>;
+  if (s.conclusion === "skipped") return <span className="text-fog">–</span>;
+  return <span className="text-ember">✗</span>;
+}
+
+function mmss(s: number) {
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function CiWaitCard({ ev, live }: { ev: Extract<JobEvent, { type: "ci_wait" }>; live: boolean }) {
+  return (
+    <Panel className={live ? "border-cyan/60" : "opacity-70"}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs uppercase tracking-widest text-cyan">
+          {live ? <span className="animate-pulse">waiting for CI</span> : "CI run"}
+        </span>
+        <span className="font-mono text-xs text-bone">
+          attempt {ev.n} of {ev.max}
+        </span>
+        <span className="font-mono text-xs text-fog">{mmss(ev.elapsed_s)} elapsed</span>
+        <a href={ev.run_url} target="_blank" rel="noreferrer" className="font-mono text-xs text-cyan underline">
+          open on GitHub ↗
+        </a>
+      </div>
+      <div className="mt-2 flex flex-col gap-1">
+        {ev.jobs.length === 0 && <div className="font-mono text-xs text-fog">GitHub is queueing the run…</div>}
+        {ev.jobs.map((j: CiJob) => (
+          <div key={j.name} className="font-mono text-xs">
+            <div className="text-bone">
+              {stepIcon(j)} job {j.name}
+            </div>
+            {j.steps.map((st) => (
+              <div key={st.name} className="pl-4 text-bone/80">
+                {stepIcon(st)} {st.name}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-xs">
+        {[
+          ["time left", mmss(ev.budget.time_left_s)],
+          ["tokens left", ev.budget.tokens_left.toLocaleString()],
+          ["attempts left", String(ev.budget.attempts_left)],
+        ].map(([k, v]) => (
+          <div key={k} className="border border-blood/25 px-2 py-1">
+            <div className="text-bone">{v}</div>
+            <div className="text-fog">{k}</div>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+export function CiResultCard({ ev }: { ev: Extract<JobEvent, { type: "ci_result" }> }) {
+  return (
+    <Panel className={ev.passed ? "border-cyan/60" : "border-ember/60"}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`border px-2 py-0.5 font-mono text-sm uppercase ${ev.passed ? "border-cyan text-cyan" : "border-ember text-ember"}`}>
+          {ev.passed ? "CI passed" : "CI failed"}
+        </span>
+        <span className="font-mono text-xs text-fog">attempt {ev.n}</span>
+        <a href={ev.run_url} target="_blank" rel="noreferrer" className="font-mono text-xs text-cyan underline">
+          run ↗
+        </a>
+      </div>
+      {!ev.passed && <p className="mt-1 text-sm text-bone/90">{ev.result}</p>}
+      {ev.excerpt && (
+        <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap bg-void/80 p-2 font-mono text-xs text-bone/80">
+          {ev.excerpt}
+        </pre>
+      )}
+      {ev.fingerprint && <p className="mt-1 font-mono text-xs text-fog">error fingerprint {ev.fingerprint.slice(0, 12)}</p>}
+    </Panel>
+  );
+}
+
+const FIX_STATUS: Record<string, { text: string; cls: string }> = {
+  passed: { text: "fixed in the sandbox", cls: "border-cyan text-cyan" },
+  stopped: { text: "stopped", cls: "border-amber-300 text-amber-300" },
+  rejected: { text: "rejected by you", cls: "border-fog text-fog" },
+  error: { text: "error", cls: "border-ember text-ember" },
+};
+
+export function FixResultCard({ ev }: { ev: Extract<JobEvent, { type: "fix_result" }> }) {
+  const st = FIX_STATUS[ev.status] ?? FIX_STATUS.error;
+  return (
+    <Panel className={ev.status === "passed" ? "border-cyan/70 shadow-[0_0_24px_#22e5ff22]" : "border-blood/70"}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs uppercase tracking-widest text-fog">fix result</span>
+        <span className={`border px-2 py-0.5 font-mono text-sm uppercase ${st.cls}`}>{st.text}</span>
+        <span className="font-mono text-xs text-fog">
+          {ev.attempts.length} attempt{ev.attempts.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {ev.reason && <p className="mt-1 text-sm text-bone/90">{ev.reason}</p>}
+      <ol className="mt-2 flex flex-col gap-1 font-mono text-xs">
+        {ev.attempts.map((a) => (
+          <li key={a.n} className="flex flex-wrap gap-2">
+            <span className={a.passed ? "text-cyan" : "text-ember"}>{a.passed ? "✓" : "✗"}</span>
+            <span className="text-bone">#{a.n}</span>
+            <span className="text-bone/80">{a.note || a.result}</span>
+            {a.run_url && (
+              <a href={a.run_url} target="_blank" rel="noreferrer" className="text-cyan underline">
+                CI ↗
+              </a>
+            )}
+          </li>
+        ))}
+      </ol>
+      {ev.diff && <DiffView diff={ev.diff} open={false} />}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {ev.compare_url && (
+          <a
+            href={ev.compare_url}
+            target="_blank"
+            rel="noreferrer"
+            className="border border-cyan px-3 py-1 text-sm text-cyan hover:bg-cyan/15"
+          >
+            Open compare view ↗ (you open the PR)
+          </a>
+        )}
+        {ev.branch_url && (
+          <a
+            href={ev.branch_url}
+            target="_blank"
+            rel="noreferrer"
+            className="border border-fog/40 px-3 py-1 text-sm text-fog hover:text-bone"
+          >
+            Sandbox branch ↗
+          </a>
+        )}
+      </div>
+      {ev.compare_url && (
+        <p className="mt-2 text-xs text-fog">We never open PRs on your repo. The link above shows the fix against your branch.</p>
       )}
     </Panel>
   );

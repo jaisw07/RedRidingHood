@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JobEvent, JobStatus } from "./types";
+import type { ApprovalMode, JobEvent, JobStatus } from "./types";
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -128,10 +128,14 @@ export function useJob() {
   }, [attach, closeAll]);
 
   const start = useCallback(
-    async (runUrl: string, panelSize?: number) => {
+    async (runUrl: string, panelSize?: number, approvalMode: ApprovalMode = "plan") => {
       setError(null);
       try {
-        const { job_id } = await post<{ job_id: string }>("/jobs", { run_url: runUrl, panel_size: panelSize });
+        const { job_id } = await post<{ job_id: string }>("/jobs", {
+          run_url: runUrl,
+          panel_size: panelSize,
+          approval_mode: approvalMode,
+        });
         attach(job_id);
       } catch (e) {
         setError(String((e as Error).message ?? e));
