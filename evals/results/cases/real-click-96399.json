@@ -1,0 +1,56 @@
+{
+ "id": "real-click-96399",
+ "source": "real",
+ "run_url": "https://github.com/pallets/click/actions/runs/46977496399",
+ "label": "regression",
+ "label_reason": "Proxy: fixed by changing ['src/click/core.py']; next green run https://github.com/pallets/click/actions/runs/46978977531",
+ "title": "Parser rewrite 2",
+ "baseline": {
+  "category": "regression",
+  "rule": "a failing test file was changed in the PR",
+  "latency_s": 4.8
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "medium",
+  "summary": "The newly added test cases for command and option suggestions fail when using uppercase input because the suggestion mechanism does not correctly apply the token_normalize_func.",
+  "evidence_ids": [
+   "ev_cdd6c594",
+   "ev_3599c158",
+   "ev_59563b60",
+   "ev_3b29571a",
+   "ev_84811918"
+  ],
+  "panel": {
+   "outcome": "veto",
+   "reason": "Safety veto by 1 reviewer(s). gpt-oss-120b: The diagnosis correctly identifies a regression, but the proposed next action suggests editing the test file instead of fixing the Click core logic, which would weaken the test suite.",
+   "valid": 2,
+   "approve": 1,
+   "reject": 1,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 5 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 6,
+  "tool_calls": 8,
+  "tokens": 72863,
+  "latency_s": 157.8,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "id": "real-pluggy-95697",
+ "source": "real",
+ "run_url": "https://github.com/pytest-dev/pluggy/actions/runs/49087995697",
+ "label": "test_issue",
+ "label_reason": "Proxy: fixed by changing only tests ['testing/test_pluginmanager.py']; next green run https://github.com/pytest-dev/pluggy/actions/runs/49088184801",
+ "title": "Fix #840: subset_hook_caller no longer excludes plugins registered after the proxy is created (1.7.0",
+ "baseline": {
+  "category": "regression",
+  "rule": "a failing test file was changed in the PR",
+  "latency_s": 5.1
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The CI run failed due to a syntax error in the test suite caused by a trailing backtick character in the source code.",
+  "evidence_ids": [
+   "ev_134028f5",
+   "ev_c4fe54e1",
+   "ev_b57f092f"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "2 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 2,
+   "reject": 1,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 3 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 2,
+  "tool_calls": 4,
+  "tokens": 36207,
+  "latency_s": 40.2,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

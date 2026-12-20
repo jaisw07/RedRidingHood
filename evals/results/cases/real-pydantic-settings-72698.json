@@ -1,0 +1,49 @@
+{
+ "id": "real-pydantic-settings-72698",
+ "source": "real",
+ "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/47323972698",
+ "label": "test_issue",
+ "label_reason": "Proxy: fixed by changing only tests ['tests/test_settings.py']; next green run https://github.com/pydantic/pydantic-settings/actions/runs/47324951985",
+ "title": "Hide input in errors from the strict-mode JSON fallback",
+ "baseline": {
+  "category": "inconclusive",
+  "rule": "no rule matched",
+  "latency_s": 4.3
+ },
+ "agent": {
+  "category": "test_issue",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The test 'test_env_strict_coercion_json_fallback_error_hides_input' fails on Windows because it attempts to set an environment variable exceeding the 32,767 character limit imposed by the Windows OS.",
+  "evidence_ids": [
+   "ev_555b018d",
+   "ev_3857d859",
+   "ev_bae25fb0"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "3 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 3,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 3 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "choose_test_fix",
+  "steps": 2,
+  "tool_calls": 4,
+  "tokens": 21454,
+  "latency_s": 30.4,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

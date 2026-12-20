@@ -12,6 +12,7 @@ const NAV = [
   { href: "/hunt", label: "Hunt" },
   { href: "/hunts", label: "Your hunts" },
   { href: "/how", label: "How it works" },
+  { href: "/evals", label: "Evals" },
 ];
 
 /** Back to the start of /hunt: the page listens for this, since a same-route link keeps its state. */

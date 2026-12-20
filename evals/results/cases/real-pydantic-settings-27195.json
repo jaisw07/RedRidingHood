@@ -1,0 +1,52 @@
+{
+ "id": "real-pydantic-settings-27195",
+ "source": "real",
+ "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/47435827195",
+ "label": "test_issue",
+ "label_reason": "Proxy: fixed by changing only tests ['tests/test_source_cli.py']; next green run https://github.com/pydantic/pydantic-settings/actions/runs/47437088832",
+ "title": "Preserve positional defaults in CLI serialization",
+ "baseline": {
+  "category": "regression",
+  "rule": "a failing test file was changed in the PR",
+  "latency_s": 4.4
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The PR introduced a regression in CLI argument serialization logic, causing `test_cli_serialize_omits_option_like_padding_with_captured_unknowns` to fail.",
+  "evidence_ids": [
+   "ev_cb5ad32c",
+   "ev_f9c55d75",
+   "ev_f70e94af",
+   "ev_ca45b95f"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "3 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 3,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 4 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 3,
+  "tool_calls": 5,
+  "tokens": 35820,
+  "latency_s": 47.2,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

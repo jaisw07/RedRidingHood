@@ -1,0 +1,52 @@
+{
+ "id": "planted-flaky",
+ "source": "planted",
+ "run_url": "https://github.com/jaisw07/wolfpack/actions/runs/50475201041",
+ "label": "flaky",
+ "label_reason": "Staged: fails only when run_attempt == 1 (cold-cache timing budget); passes on rerun.",
+ "baseline": {
+  "category": "flaky",
+  "rule": "timing or randomness pattern in the log",
+  "latency_s": 3.5
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "medium",
+  "summary": "The new performance test fails because it triggers an expensive cache-building operation on a cold CI runner, exceeding the 0.5s budget.",
+  "evidence_ids": [
+   "ev_d25eb3a3",
+   "ev_d26887bb",
+   "ev_3b8b05c8",
+   "ev_c8838ed5"
+  ],
+  "panel": {
+   "outcome": "split",
+   "reason": "No approving majority: 0 approve, 2 reject, 0 unsure.",
+   "valid": 2,
+   "approve": 0,
+   "reject": 2,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 4 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 4,
+  "tool_calls": 6,
+  "tokens": 31339,
+  "latency_s": 140.3,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

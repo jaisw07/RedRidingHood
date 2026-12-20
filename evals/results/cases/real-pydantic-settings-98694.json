@@ -1,0 +1,52 @@
+{
+ "id": "real-pydantic-settings-98694",
+ "source": "real",
+ "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/46119498694",
+ "label": "regression",
+ "label_reason": "Proxy: fixed by changing ['pydantic_settings/main.py', 'tests/test_precedence_and_merging.py']; next green run https://github.com/pydantic/pydantic-settings/actions/runs/46159936855",
+ "title": "Fix nested models not merging when alias differs between sources (#923)",
+ "baseline": {
+  "category": "inconclusive",
+  "rule": "no rule matched",
+  "latency_s": 5.2
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The PR introduced a new key normalization logic in _settings_normalize_source_keys that incorrectly merges or overwrites values for fields with similar aliases, causing test failures in GoogleSecretManagerSettingsSource.",
+  "evidence_ids": [
+   "ev_e1d54e4e",
+   "ev_e9769e8b",
+   "ev_69d96d50",
+   "ev_889cb998"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "3 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 3,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 4 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 3,
+  "tool_calls": 5,
+  "tokens": 35725,
+  "latency_s": 34.0,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

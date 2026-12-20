@@ -1,0 +1,388 @@
+[
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48370253098",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48189899032",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48189709416",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48188650447",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48038983611",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/48038483869",
+  "label": "regression",
+  "label_reason": "fixed by changing ['CHANGES.md', 'src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/47634151455",
+  "label": "regression",
+  "label_reason": "fixed by changing ['CHANGES.md', 'src/click/core.py', 'tests/test_deprecations.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run -e typing",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/48373644629",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/pallets/click/actions/runs/46977496399",
+  "label": "regression",
+  "label_reason": "fixed by changing ['src/click/core.py']",
+  "failed_steps": [
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run",
+   "Run uv run --locked --no-default-groups --group dev tox run"
+  ],
+  "fixed_by": "https://github.com/pallets/click/actions/runs/46978977531",
+  "title": "Parser rewrite 2"
+ },
+ {
+  "run_url": "https://github.com/Textualize/rich/actions/runs/42361625780",
+  "label": "regression",
+  "label_reason": "fixed by changing ['.github/workflows/pythonpackage.yml', 'pyproject.toml', 'rich/console.py', 'uv.lock']",
+  "failed_steps": [
+   "Typecheck with mypy",
+   "Test with pytest (with coverage)",
+   "Test with pytest (with coverage)",
+   "Typecheck with mypy",
+   "Typecheck with mypy"
+  ],
+  "fixed_by": "https://github.com/Textualize/rich/actions/runs/42365511760",
+  "title": "Bump Python, switch to uv"
+ },
+ {
+  "run_url": "https://github.com/python-attrs/attrs/actions/runs/45507847473",
+  "label": "regression",
+  "label_reason": "fixed by changing ['docs/types.md']",
+  "failed_steps": [
+   "Run uv run --only-group tox tox run -f lint",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/python-attrs/attrs/actions/runs/45518168333",
+  "title": "docs: document how to type custom validator functions with attrs.Attribute"
+ },
+ {
+  "run_url": "https://github.com/pytest-dev/pluggy/actions/runs/49087995697",
+  "label": "test_issue",
+  "label_reason": "fixed by changing only tests ['testing/test_pluginmanager.py']",
+  "failed_steps": [
+   "Test without coverage",
+   "Test without coverage",
+   "Test with coverage",
+   "Test with coverage",
+   "Test without coverage",
+   "Test with coverage",
+   "Test with coverage",
+   "Test with coverage",
+   "Test with coverage",
+   "Test without coverage",
+   "Test with coverage"
+  ],
+  "fixed_by": "https://github.com/pytest-dev/pluggy/actions/runs/49088184801",
+  "title": "Fix #840: subset_hook_caller no longer excludes plugins registered after the proxy is created (1.7.0"
+ },
+ {
+  "run_url": "https://github.com/pytest-dev/pluggy/actions/runs/35780131175",
+  "label": "regression",
+  "label_reason": "fixed by changing ['changelog/442.bugfix.rst', 'docs/index.rst', 'src/pluggy/_callers.py', 'testing/benchmark.py', 'testing/test_invocations.py']",
+  "failed_steps": [
+   "Test without coverage"
+  ],
+  "fixed_by": "https://github.com/pytest-dev/pluggy/actions/runs/35780402608",
+  "title": "Change precedence of hook call value, hookspec default, hookimpl default"
+ },
+ {
+  "run_url": "https://github.com/pypa/pip-tools/actions/runs/45704342273",
+  "label": "regression",
+  "label_reason": "fixed by changing ['changelog.d/2533.bugfix.md', 'piptools/sync.py', 'tests/test_sync.py']",
+  "failed_steps": [
+   "Prepare test environment",
+   "Re-run the failing tests with maximum verbosity",
+   "Test build-docs",
+   "Test linkcheck-docs"
+  ],
+  "fixed_by": "https://github.com/pypa/pip-tools/actions/runs/45901106423",
+  "title": "Fix minor bugs in pip-sync 'merge()' logic"
+ },
+ {
+  "run_url": "https://github.com/pypa/pip-tools/actions/runs/43074622884",
+  "label": "regression",
+  "label_reason": "fixed by changing ['changelog.d/2519.bugfix.md', 'piptools/repositories/pypi.py', 'tests/unit/repositories/test_pypi_repository.py']",
+  "failed_steps": [
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip supported",
+   "Re-run the failing tests with maximum verbosity",
+   "Test pip lowest",
+   "Re-run the failing tests with maximum verbosity"
+  ],
+  "fixed_by": "https://github.com/pypa/pip-tools/actions/runs/43100599407",
+  "title": "Fix PyPI JSON API URL construction"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/47435827195",
+  "label": "test_issue",
+  "label_reason": "fixed by changing only tests ['tests/test_source_cli.py']",
+  "failed_steps": [
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/47437088832",
+  "title": "Preserve positional defaults in CLI serialization"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/47323972698",
+  "label": "test_issue",
+  "label_reason": "fixed by changing only tests ['tests/test_settings.py']",
+  "failed_steps": [
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/47324951985",
+  "title": "Hide input in errors from the strict-mode JSON fallback"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/46119498694",
+  "label": "regression",
+  "label_reason": "fixed by changing ['pydantic_settings/main.py', 'tests/test_precedence_and_merging.py']",
+  "failed_steps": [
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/46159936855",
+  "title": "Fix nested models not merging when alias differs between sources (#923)"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/45728356510",
+  "label": "regression",
+  "label_reason": "fixed by changing ['pydantic_settings/utils.py', 'tests/test_source_secrets.py']",
+  "failed_steps": [
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/45735045045",
+  "title": "Fix broken symlink crash in path_type_label and SecretsSettingsSource"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/43219438127",
+  "label": "regression",
+  "label_reason": "fixed by changing ['docs/index.md', 'pydantic_settings/__init__.py', 'pydantic_settings/sources/__init__.py', 'pydantic_settings/sources/base.py', 'pydantic_settings/sources/providers/cli.py', 'pydantic_settings/sources/providers/dotenv.py', 'pydantic_settings/sources/types.py', 'tests/test_settings.py', 'tests/test_source_cli.py']",
+  "failed_steps": [
+   "Run pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/43222963849",
+  "title": "feat: allow excluding fields from selected settings sources"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/42368521211",
+  "label": "test_issue",
+  "label_reason": "fixed by changing only tests ['tests/test_settings.py']",
+  "failed_steps": [
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/42368779542",
+  "title": "Prevent SecretsSettingsSource from following symlinks outside secrets_dir"
+ },
+ {
+  "run_url": "https://github.com/pydantic/pydantic-settings/actions/runs/42205300163",
+  "label": "test_issue",
+  "label_reason": "fixed by changing only tests ['tests/test_source_nested_secrets.py']",
+  "failed_steps": [
+   "test",
+   "test",
+   "test",
+   "test",
+   "test",
+   "Decide whether the needed jobs succeeded or failed"
+  ],
+  "fixed_by": "https://github.com/pydantic/pydantic-settings/actions/runs/42205567653",
+  "title": "Load nested secrets reached through a second directory link"
+ }
+]

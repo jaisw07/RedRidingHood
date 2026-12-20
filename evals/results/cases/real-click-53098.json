@@ -1,0 +1,61 @@
+{
+ "id": "real-click-53098",
+ "source": "real",
+ "run_url": "https://github.com/pallets/click/actions/runs/48370253098",
+ "label": "regression",
+ "label_reason": "Proxy: fixed by changing ['src/click/core.py', 'tests/test_deprecations.py']; next green run https://github.com/pallets/click/actions/runs/48373644629",
+ "title": "Parser rewrite 2",
+ "baseline": {
+  "category": "inconclusive",
+  "rule": "no rule matched",
+  "latency_s": 4.1
+ },
+ "agent": {
+  "category": "regression",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The CI failure is caused by a type mismatch error in src/click/core.py detected by mypy, where an 'Argument' type is expected but an 'Option' type is found during iteration over 'arg_params'.",
+  "evidence_ids": [
+   "ev_44edfdfc",
+   "ev_de2b8a30",
+   "ev_c3be7861",
+   "ev_88b1ad89",
+   "ev_7184a379",
+   "ev_46108e49",
+   "ev_149742bd"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "2 of 2 valid votes approve; no safety flags.",
+   "valid": 2,
+   "approve": 2,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 7 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "fix_plan",
+  "steps": 9,
+  "tool_calls": 11,
+  "tokens": 113113,
+  "latency_s": 176.5,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

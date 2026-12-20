@@ -1,0 +1,49 @@
+{
+ "id": "real-pip-tools-42273",
+ "source": "real",
+ "run_url": "https://github.com/pypa/pip-tools/actions/runs/45704342273",
+ "label": "infra",
+ "label_reason": "Hand label: the failing step's log shows 'Could not install packages due to an OSError: Connection broken: IncompleteRead' during pip install. The next green run also changed code, but the failure was a network read error, not that code. (Proxy rule said regression.)",
+ "title": "Fix minor bugs in pip-sync 'merge()' logic",
+ "baseline": {
+  "category": "inconclusive",
+  "rule": "no rule matched",
+  "latency_s": 6.3
+ },
+ "agent": {
+  "category": "flaky",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The CI run failed due to a transient network error (IncompleteRead) during the installation of dependencies in the windows-2025 / pypy-3.11 / lowest job.",
+  "evidence_ids": [
+   "ev_e32bf7e8",
+   "ev_db4f47df",
+   "ev_fa7ba200"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "3 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 3,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 3 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "rerun",
+  "steps": 2,
+  "tool_calls": 4,
+  "tokens": 24100,
+  "latency_s": 38.8,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}

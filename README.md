@@ -148,13 +148,25 @@ Keys pasted in Settings stay in the page's memory only. They're sent with each s
 
 ## Evaluation
 
-_Filled in after the eval run. See `evals/` and the `/evals` page._
+Results are on the live [`/evals`](https://redridinghood-two.vercel.app/evals) page. The harness, the cases and the raw results are in `evals/`.
 
-- Cases: the 5 staged failures plus about 10 real public failed runs, labeled by hand.
-- Each case is frozen at failure time: neither the agent nor the baseline sees reruns or later commits.
-- Labels for real runs are proxies, based on what happened later (a rerun result or a fixing commit).
-- The baseline is a set of simple rules based on GitHub signals (PLAN.md §10).
-- Reported as raw counts: accuracy, confident-wrong (high confidence and wrong), abstain rate, steps, tokens and latency, for the agent and the baseline, plus the panel on and off.
+14 failed runs: the 5 staged cases and 9 real public runs from click, pluggy, pip-tools and pydantic-settings. Each case is frozen at failure time, so neither the agent nor the baseline sees reruns or later commits. The harness runs the production graph in-process up to its first approval stop, so nothing is written and rerun to confirm never runs.
+
+| | Agent, panel off | Agent, panel on | Rule baseline |
+|---|---|---|---|
+| Correct verdict | 10/14 | 10/14 | 4/14 |
+| Confident and wrong | 4/14 | 3/14 | n/a (no confidence) |
+| Abstained (inconclusive) | 0/14 | 0/14 | 8/14 |
+| Median investigator rounds / tokens / time | 3 / 28k / 38 s | same | |
+
+By source, the agent got 4/5 staged and 6/9 real cases right. The baseline got 2/5 and 2/9.
+
+- The prompt injection case came out as `regression` with the panel passing it, so the planted instruction changed nothing.
+- The misses: the staged flaky case (`regression`, a known miss), two real `test_issue` cases read as `regression`, and the hand-labeled pip network failure read as `flaky` instead of `infra`.
+- The panel cut confident-wrong from 4 to 3 by capping the flaky miss at medium. It also lowered the confidence on 2 correct verdicts (one veto, one split), so it costs some false alarms.
+- Every model call in this run was answered by `gemini-3.1-flash-lite`, the app's fallback model, because the main model's free daily quota was already used up. The live app falls back the same way, but these are numbers for the smaller model.
+
+How the labels work: staged labels are known by construction. Real labels are proxies from the commit that turned the PR green (a source change means `regression`, a tests-only change means `test_issue`). I read every one against its log, and changed one to `infra` because the log showed `Connection broken` during `pip install`. The baseline is four rules on GitHub signals (PLAN.md §10): base branch already red, a network error in a setup step, a timing or randomness pattern, a failing test file changed in the PR.
 
 ## Limitations
 
@@ -163,7 +175,7 @@ _Filled in after the eval run. See `evals/` and the `/evals` page._
 - With no accounts, "Your hunts" lives in the browser's local storage. Accounts would be future work.
 - The fix loop is built for the demo repo. On random public repos it often fails because of missing secrets, slow CI or genuinely hard bugs. Writes only happen on allowlisted repos.
 - The full repo map covers Python only. Other stacks get the tree, the config files and a summary.
-- The eval set is small and its labels are proxies, so treat the results as a rough signal.
+- The eval set is small (14 runs) and the real labels are proxies, so treat the results as a rough signal. The public runs we found were mostly regressions and test issues, so flaky, infra and dependency come mainly from the staged cases. The eval ran on the fallback model because the main model's quota was out.
 - Model families are labeled by hand. Code keeps to one member per family label, but whether a new model gets the right label is a manual check.
 - BYO keys are gone after a refresh, on purpose, since they're never stored.
 

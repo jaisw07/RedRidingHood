@@ -1,0 +1,46 @@
+{
+ "id": "planted-infra",
+ "source": "planted",
+ "run_url": "https://github.com/jaisw07/wolfpack/actions/runs/50348615042",
+ "label": "infra",
+ "label_reason": "Staged: fake PyPI 503 during install when run_attempt == 1.",
+ "baseline": {
+  "category": "infra",
+  "rule": "setup step failed with a network error",
+  "latency_s": 3.4
+ },
+ "agent": {
+  "category": "infra",
+  "confidence": "high",
+  "confidence_after_panel": "high",
+  "summary": "The CI run failed due to a 503 Service Unavailable error when attempting to download Python packages from files.pythonhosted.org during the dependency installation step.",
+  "evidence_ids": [
+   "ev_cc077c21",
+   "ev_4f666cdc"
+  ],
+  "panel": {
+   "outcome": "pass",
+   "reason": "3 of 3 valid votes approve; no safety flags.",
+   "valid": 3,
+   "approve": 3,
+   "reject": 0,
+   "unsure": 0
+  },
+  "gate": [
+   "Evidence gate passed: 2 real citations"
+  ],
+  "warnings": [],
+  "injection_noted": false,
+  "next_action": "rerun",
+  "steps": 1,
+  "tool_calls": 3,
+  "tokens": 7387,
+  "latency_s": 16.4,
+  "models": [
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite",
+   "gemini-3.1-flash-lite"
+  ]
+ }
+}
