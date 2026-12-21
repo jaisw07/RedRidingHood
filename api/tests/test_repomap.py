@@ -106,6 +106,20 @@ def test_build_repo_map_python_vs_other():
     assert "package.json" in js["text"]
 
 
+def test_python_minority_still_gets_a_graph():
+    from app.repomap import has_python
+
+    mixed_paths = [f"web/src/c{i}.ts" for i in range(10)] + ["api/app/x.py", "api/app/y.py", "api/app/z.py"]
+    assert has_python(mixed_paths)
+    m = build_repo_map(mixed_paths, {"api/app/x.py": "from api.app import y\n", "api/app/y.py": "", "api/app/z.py": ""})
+    assert m["stack"] == "typescript"
+    assert m["edges"] == [["api/app/x.py", "api/app/y.py"]] and m["mermaid"]
+    assert "mixed repo" in m["text"]
+
+    # A few helper scripts don't trigger a source download.
+    assert not has_python([f"src/c{i}.ts" for i in range(10)] + ["scripts/a.py", "scripts/b.py", "tools.py"])
+
+
 def test_mermaid_collapses_one_folder_level_at_a_time():
     # a src/ layout: top-level folders would give one box; package folders give a real graph
     edges = [(f"src/lib/p{i}/m{j}.py", f"src/lib/core/x{j}.py") for i in range(8) for j in range(6)]

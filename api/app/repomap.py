@@ -2,7 +2,7 @@
 
 Pure functions build the map from a list of paths and the Python sources: file tree, config files,
 the internal Python import graph and a Mermaid flowchart. fetch_snapshot() is the only I/O: one
-git-trees call for the paths and, for Python repos, one capped tarball download read in memory
+git-trees call for the paths and, for repos with a Python part (even a minority), one capped tarball download read in memory
 (never extracted to disk, never executed).
 
 Paths and sources come from the repo, so everything here is untrusted data: callers redact and wrap it.
@@ -144,6 +144,17 @@ def detect_stack(paths: list[str]) -> str:
     return c.most_common(1)[0][0] if c else "unknown"
 
 
+MIN_PY_LIBRARY_FILES = 3  # a mixed repo with a real Python part, not just a few helper scripts
+
+
+def has_python(paths: list[str]) -> bool:
+    """True when the repo has Python worth graphing, even if another language is the majority."""
+    if detect_stack(paths) == "python":
+        return True
+    lib = [p for p in paths if p.endswith(".py") and not _SKIP_DIR.search(p) and _py_rank(p) == 0]
+    return len(lib) >= MIN_PY_LIBRARY_FILES
+
+
 def tree_summary(paths: list[str], max_lines: int = 40) -> str:
     """Top-level entries with file counts, one level of subfolders. Bounded."""
     top: dict[str, Counter] = {}
@@ -239,7 +250,7 @@ def build_repo_map(paths: list[str], sources: dict[str, str], notes: list[str] |
     py = [p for p in paths if p.endswith(".py") and not _SKIP_DIR.search(p)]
     edges = import_graph(sources) if sources else []
     chart, ids = (None, {})
-    if stack == "python" and sources:
+    if sources:
         loose = [p for p in sources if not is_test_path(p)][:20] if not edges else None
         chart, ids = mermaid(edges, nodes=loose)
 
@@ -247,12 +258,14 @@ def build_repo_map(paths: list[str], sources: dict[str, str], notes: list[str] |
     text = [f"stack: {stack} ({len(paths)} files, {len(py)} Python files)"]
     if notes:
         text += [f"note: {n}" for n in notes]
+    if stack != "python" and sources:
+        text.append(f"note: mixed repo; the import graph covers only the Python part, not the {stack} code")
     text += ["config files:", *(f"  {c}" for c in configs or ["(none found)"]), "tree:", tree]
     if edges:
         text.append("most imported modules: " + ", ".join(f"{p} ({n})" for p, n in fan_in.most_common(8)))
         text.append("import graph (A -> B means A imports B):")
         text += [f"  {a} -> {b}" for a, b in edges[:120]]
-    elif stack == "python":
+    elif has_python(paths):
         text.append("import graph: no internal imports found" if sources else "import graph: sources not fetched")
     return {
         "stack": stack,
@@ -276,7 +289,7 @@ async def fetch_snapshot(gh: GitHub, full: str, sha: str) -> tuple[list[str], di
     if tree.get("truncated"):
         notes.append("the file list is truncated (very large repo)")
     sources: dict[str, str] = {}
-    if detect_stack(paths) != "python":
+    if not has_python(paths):
         return paths, sources, notes
     try:
         blob = await gh.tarball(full, sha, MAX_TARBALL_BYTES)
