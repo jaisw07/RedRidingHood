@@ -173,6 +173,8 @@ def make_fix_nodes(main: Callable[..., Any], count_tokens: Callable[[Any], int])
             + "\n\n## Cited evidence\n" + (cited or "(none)")
             + "\n\n## PR diff\n" + (diff.get("diff") or "(unavailable)")
         )
+        if state.get("user_feedback"):
+            context += "\n\n" + state["user_feedback"]
         tests_rule = TESTS_OPEN if allow_tests else TESTS_LOCKED
         try:
             plan, toks = await _structured(

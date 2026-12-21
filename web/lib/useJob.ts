@@ -35,6 +35,8 @@ export function useJob() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [replay, setReplay] = useState<Omit<Recording, "events"> | null>(null);
+  const [replayHeld, setReplayHeld] = useState(false); // the viewer paused the recording
+  const [replayEnded, setReplayEnded] = useState(false);
   const lastSeq = useRef(0);
   const player = useRef<ReturnType<typeof play> | null>(null);
   const replayChoice = useRef<string | null | undefined>(undefined); // undefined: not stopped
@@ -130,6 +132,8 @@ export function useJob() {
       setError(null);
       setNotice(null);
       setReplay(null);
+      setReplayHeld(false);
+      setReplayEnded(false);
       setJobId(id);
       const url = new URL(window.location.href);
       url.searchParams.delete("job");
@@ -141,9 +145,9 @@ export function useJob() {
   );
 
   const attach = useCallback(
-    (id: string, runUrl?: string) => {
+    (id: string, runUrl?: string, retryOf?: string) => {
       clear(id, "job", id);
-      saveHunt(id, runUrl);
+      saveHunt(id, runUrl, retryOf);
       connect(id);
     },
     [clear, connect],
@@ -169,6 +173,7 @@ export function useJob() {
           (choice) => {
             replayChoice.current = choice;
           },
+          () => setReplayEnded(true),
         );
       } catch (e) {
         setError(String((e as Error).message ?? e));
@@ -196,7 +201,12 @@ export function useJob() {
   }, [jobId, events]);
 
   const start = useCallback(
-    async (runUrl: string, panelSize?: number, approvalMode: ApprovalMode = "plan") => {
+    async (
+      runUrl: string,
+      panelSize?: number,
+      approvalMode: ApprovalMode = "plan",
+      retry?: { of: string; note: string },
+    ) => {
       setError(null);
       try {
         const { job_id } = await post<{ job_id: string }>("/jobs", {
@@ -204,8 +214,10 @@ export function useJob() {
           panel_size: panelSize,
           approval_mode: approvalMode,
           keys: filledKeys(keysRef.current),
+          retry_of: retry?.of,
+          note: retry?.note || undefined,
         });
-        attach(job_id, runUrl);
+        attach(job_id, runUrl, retry?.of);
       } catch (e) {
         setError(String((e as Error).message ?? e));
       }
@@ -240,15 +252,7 @@ export function useJob() {
   );
 
   const stop = useCallback(async () => {
-    if (!jobId) return;
-    if (replay) {
-      player.current?.stop();
-      player.current = null;
-      replayChoice.current = undefined;
-      setStatus("stopped");
-      setEvents((xs) => [...xs, { type: "stopped", text: "You stopped the replay.", ts: Date.now() / 1000 }]);
-      return;
-    }
+    if (!jobId || replay) return; // a recording pauses instead (togglePlayback); Stop is final, live only
     try {
       await post(`/jobs/${jobId}/stop`);
     } catch (e) {
@@ -268,6 +272,18 @@ export function useJob() {
       setError(String((e as Error).message ?? e));
     }
   }, [jobId, replay]);
+
+  // Recordings: pause and continue the playback, or watch it again from the start.
+  const togglePlayback = useCallback(() => {
+    if (!replay || !player.current) return;
+    if (replayHeld) player.current.release();
+    else player.current.hold();
+    setReplayHeld(!replayHeld);
+  }, [replay, replayHeld]);
+
+  const restartReplay = useCallback(() => {
+    if (replay) attachReplay(replay.case);
+  }, [replay, attachReplay]);
 
   // Switch the approval mode mid-run; it applies from the next sandbox push.
   const switchMode = useCallback(
@@ -291,6 +307,8 @@ export function useJob() {
     setError(null);
     setNotice(null);
     setReplay(null);
+    setReplayHeld(false);
+    setReplayEnded(false);
     lastSeq.current = 0;
     const url = new URL(window.location.href);
     url.searchParams.delete("job");
@@ -307,6 +325,10 @@ export function useJob() {
     error,
     notice,
     replay,
+    replayHeld,
+    replayEnded,
+    togglePlayback,
+    restartReplay,
     start,
     attach,
     attachReplay,
@@ -315,6 +337,6 @@ export function useJob() {
     pause,
     switchMode,
     reset,
-    retry: () => (replay ? attachReplay(replay.case) : jobId && connect(jobId)),
+    reconnect: () => (replay ? attachReplay(replay.case) : jobId && connect(jobId)),
   };
 }

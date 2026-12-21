@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HOME_EVENT } from "@/components/Header";
 import { Log } from "@/components/Log";
 import { Rail } from "@/components/Rail";
+import { RetryBox } from "@/components/RetryBox";
 import { derive, type NodeId } from "@/lib/derive";
 import { useSettings } from "@/lib/settings";
 import { useEventSounds } from "@/lib/sound";
@@ -43,6 +44,7 @@ export default function Hunt() {
   const [url, setUrl] = useState("");
   const [jobMode, setJobMode] = useState<ApprovalMode>(s.mode);
   const [following, setFollowing] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const now = useNow();
   const d = useMemo(() => derive(job.events, job.status), [job.events, job.status]);
   useEventSounds(job.events, job.jobId);
@@ -60,7 +62,20 @@ export default function Hunt() {
   const suspects = verdictEv && verdictEv.type === "verdict" ? verdictEv.verdict.suspect_files : [];
   const lastPause = [...job.events].reverse().find((e) => e.type === "pause_requested" || e.type === "decision");
   const paused = lastPause?.type === "pause_requested";
-  const st = STATUS[job.status ?? "queued"] ?? STATUS.queued;
+  const st =
+    job.replay && job.replayHeld
+      ? { text: "Paused", dot: "bg-lantern" }
+      : (STATUS[job.status ?? "queued"] ?? STATUS.queued);
+  const firstStatus = job.events.find((e) => e.type === "status" && e.run_url);
+  const runUrl = firstStatus?.type === "status" ? firstStatus.run_url : undefined;
+
+  const retry = async (note: string) => {
+    if (!runUrl || !job.jobId) return;
+    setFollowing(true);
+    setJobMode(s.mode);
+    await job.start(runUrl, s.panelSize, s.mode, { of: job.jobId, note });
+    setRetrying(false);
+  };
 
   // Follow the live step: stick to the bottom as events arrive or cards grow.
   const toBottom = useCallback(() => {
@@ -101,6 +116,7 @@ export default function Hunt() {
   const home = useCallback(() => {
     job.reset();
     setUrl("");
+    setRetrying(false);
   }, [job]);
 
   useEffect(() => {
@@ -254,12 +270,43 @@ export default function Hunt() {
                 Pause
               </button>
             )}
-            {open && (
+            {open && !job.replay && (
               <button
                 onClick={job.stop}
+                title="Stop this hunt for good. You can still retry it from the start."
                 className="rounded-md border border-ember/70 px-3 py-1 text-sm text-ember transition-colors hover:bg-ember/10"
               >
                 Stop
+              </button>
+            )}
+            {job.replay && !job.replayEnded && (
+              <button
+                onClick={job.togglePlayback}
+                className="rounded-md border border-lantern/70 px-3 py-1 text-sm text-lantern transition-colors hover:bg-lantern/10"
+              >
+                {job.replayHeld ? "▶ Resume" : "❚❚ Pause"}
+              </button>
+            )}
+            {job.replay && (
+              <button
+                onClick={() => {
+                  setFollowing(true);
+                  job.restartReplay();
+                }}
+                title="Watch the whole recording again from the start"
+                className="rounded-md border border-moon/60 px-3 py-1 text-sm text-moon transition-colors hover:bg-moon/10"
+              >
+                ↺ Restart
+              </button>
+            )}
+            {!job.replay && runUrl && (
+              <button
+                onClick={() => setRetrying((x) => !x)}
+                aria-expanded={retrying}
+                title="Start this run again from scratch, with an optional note for the agent"
+                className="rounded-md border border-blood/70 px-3 py-1 text-sm text-bone transition-colors hover:bg-blood/20"
+              >
+                ↻ Retry
               </button>
             )}
             {job.replay && (
@@ -285,6 +332,11 @@ export default function Hunt() {
             </button>
           </div>
         </div>
+        {retrying && !job.replay && (
+          <div className="border-b border-line bg-night/80 px-6 py-3">
+            <RetryBox active={open} onRetry={retry} onCancel={() => setRetrying(false)} />
+          </div>
+        )}
         {job.notice && (
           <div role="status" className="border-b border-moon/40 bg-moon/10 px-6 py-2 text-sm text-bone">
             {job.notice}
@@ -293,7 +345,7 @@ export default function Hunt() {
         {job.error && (
           <div className="flex items-center justify-between gap-3 border-b border-ember/50 bg-blood/10 px-6 py-2 text-sm">
             <span className="text-ember">{job.error}</span>
-            <button onClick={job.retry} className="rounded-md border border-ember/70 px-3 py-0.5 text-ember">
+            <button onClick={job.reconnect} className="rounded-md border border-ember/70 px-3 py-0.5 text-ember">
               Reconnect
             </button>
           </div>

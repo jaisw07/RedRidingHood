@@ -27,6 +27,7 @@ from app.config import settings
 from app.graph import build_graph
 from app.mcp_server import mcp
 from app.modes import MODES, PAUSE
+from app.retry import feedback_text, previous_brief
 from app.schemas import Verdict
 
 log = logging.getLogger("rrh.jobs")
@@ -49,6 +50,7 @@ create table if not exists rrh_events (
   primary key (job_id, seq)
 );
 alter table rrh_jobs add column if not exists approval_mode text;
+alter table rrh_jobs add column if not exists retry_of text;
 """
 
 TERMINAL = {"done", "failed", "stopped"}
@@ -171,22 +173,32 @@ class Jobs:
 
     async def create(
         self, run_url: str, ip: str | None, panel_size: int | None = None, approval_mode: str = "plan",
-        keys: dict[str, str] | None = None,
+        keys: dict[str, str] | None = None, retry_of: str | None = None, note: str = "",
     ) -> str:
+        """Start a hunt. A retry (retry_of) carries the user's note and the earlier verdict as a lead (app.retry)."""
         job_id = uuid.uuid4().hex[:12]
+        previous = previous_brief(await self.last_verdict(retry_of)) if retry_of else None
         async with self.pool.connection() as c:
             await c.execute(
-                "insert into rrh_jobs(id, run_url, status, ip, approval_mode) values (%s,%s,'queued',%s,%s)",
-                (job_id, run_url, ip, approval_mode),
+                "insert into rrh_jobs(id, run_url, status, ip, approval_mode, retry_of) values (%s,%s,'queued',%s,%s,%s)",
+                (job_id, run_url, ip, approval_mode, retry_of),
             )
         MODES[job_id] = approval_mode
         await self.emit(job_id, {"type": "status", "status": "queued", "run_url": run_url})
-        self._launch(
-            job_id,
-            {"run_url": run_url, "panel_size": panel_size or settings.panel_size, "job_id": job_id, "approval_mode": approval_mode},
-            keys,
-        )
+        if retry_of:
+            await self.emit(job_id, {"type": "retry", "retry_of": retry_of, "note": note, "previous": previous})
+        inp = {"run_url": run_url, "panel_size": panel_size or settings.panel_size, "job_id": job_id, "approval_mode": approval_mode}
+        if fb := feedback_text(previous, note):
+            inp["user_feedback"] = fb
+        self._launch(job_id, inp, keys)
         return job_id
+
+    async def last_verdict(self, job_id: str) -> dict | None:
+        async with self.pool.connection() as c:
+            row = await (await c.execute(
+                "select data from rrh_events where job_id=%s and type='verdict' order by seq desc limit 1", (job_id,)
+            )).fetchone()
+        return row["data"].get("verdict") if row else None
 
     async def set_mode(self, job_id: str, mode: str) -> None:
         """Switch the approval mode, even mid-run. Takes effect at the next push."""

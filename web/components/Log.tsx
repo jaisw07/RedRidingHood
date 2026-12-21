@@ -243,6 +243,27 @@ export function Log({
             Approval mode is now “{ev.approval_mode === "each_push" ? "approve each push" : "approve the plan only"}”, from the next push.
           </div>
         );
+      case "retry":
+        return (
+          <Panel key={it.key} className="border-moon/50">
+            <div className="text-sm font-semibold text-moon">↻ A retry from the start</div>
+            {ev.previous && (
+              <div className="mt-1 text-sm text-bone/90">
+                The earlier hunt said <span className="font-semibold">{ev.previous.category.replaceAll("_", " ")}</span> (
+                {ev.previous.confidence} confidence): {ev.previous.summary}
+              </div>
+            )}
+            <div className="mt-1 text-sm text-bone/90">
+              {ev.note ? (
+                <>
+                  Your note: <span className="italic">“{ev.note}”</span>
+                </>
+              ) : (
+                <span className="text-fog">No note: a clean rerun.</span>
+              )}
+            </div>
+          </Panel>
+        );
       case "pause_requested":
         return (
           <div key={it.key} className="text-sm text-lantern">

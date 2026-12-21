@@ -64,6 +64,15 @@ export interface ProposedAction {
   restore_points?: RestorePoint[]; // paused: where the sandbox branch can be reset to
 }
 
+/** The earlier verdict a retry disputes (api/app/retry.py previous_brief). */
+export interface RetryPrevious {
+  category: Category;
+  confidence: Confidence;
+  summary: string;
+  root_cause: string;
+  suspect_files: string[];
+}
+
 export interface RestorePoint {
   choice: string; // "restore_<n>"
   n: number; // 0 = the original failing commit
@@ -198,6 +207,7 @@ export type JobEvent = Base &
       }
     | { type: "mode"; approval_mode: ApprovalMode }
     | { type: "pause_requested"; text: string }
+    | { type: "retry"; retry_of: string; note: string; previous: RetryPrevious | null }
     | { type: "restored"; n: number; sha: string; label: string; commit_url: string }
     | {
         type: "panel";

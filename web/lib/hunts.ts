@@ -7,6 +7,7 @@ export interface SavedHunt {
   id: string;
   url: string;
   at: number; // ms since epoch, when started or last opened
+  retryOf?: string; // the hunt this one retries from the start
 }
 
 const KEY = "rrh-hunts";
@@ -21,10 +22,12 @@ export function loadHunts(): SavedHunt[] {
   }
 }
 
-export function saveHunt(id: string, url: string | undefined) {
+export function saveHunt(id: string, url: string | undefined, retryOf?: string) {
   const old = loadHunts();
   const prev = old.find((h) => h.id === id);
-  const hunt = { id, url: url || prev?.url || "", at: Date.now() };
+  const hunt: SavedHunt = { id, url: url || prev?.url || "", at: Date.now() };
+  const ro = retryOf ?? prev?.retryOf;
+  if (ro) hunt.retryOf = ro;
   const next = [hunt, ...old.filter((h) => h.id !== id)].slice(0, MAX);
   try {
     localStorage.setItem(KEY, JSON.stringify(next));

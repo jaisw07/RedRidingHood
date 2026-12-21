@@ -17,6 +17,7 @@ from app.jobs import TERMINAL, jobs, sse
 from app.mcp_server import mcp
 from app.panel import ROSTER, host_keys, pick_members
 from app.precheck import precheck
+from app.retry import clean_note
 
 mcp_http = mcp.http_app(path="/")
 
@@ -121,6 +122,8 @@ class StartJob(_Keys):
     run_url: str
     panel_size: int | None = Field(default=None, ge=1, le=5)
     approval_mode: Literal["plan", "each_push"] = "plan"
+    retry_of: str | None = Field(default=None, max_length=32)  # start this run again from scratch (app.retry)
+    note: str | None = Field(default=None, max_length=4000)  # what the user thinks went wrong; may be empty
 
 
 class Resume(_Keys):
@@ -134,9 +137,21 @@ async def start_job(body: StartJob, req: Request) -> dict:
         ref = parse_run_url(body.run_url)
     except ToolError as e:
         raise HTTPException(422, e.message) from e
+    if body.retry_of:
+        old = await jobs.get(body.retry_of)
+        if not old:
+            raise HTTPException(422, "The hunt to retry is no longer on the server. Start a new hunt instead.")
+        prev = parse_run_url(old["run_url"])
+        if (prev.full, prev.run_id) != (ref.full, ref.run_id):
+            raise HTTPException(422, "A retry must use the same run as the hunt it retries.")
     await _precheck(ref)
     _rate_limit(_ip(req))
-    job_id = await jobs.create(body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode, body.plain_keys())
+    if body.retry_of and old["status"] not in TERMINAL:  # "Stop and retry": stopping is final
+        await jobs.stop(body.retry_of)
+    job_id = await jobs.create(
+        body.run_url.strip(), _ip(req), body.panel_size, body.approval_mode, body.plain_keys(),
+        retry_of=body.retry_of, note=clean_note(body.note),
+    )
     return {"job_id": job_id}
 
 

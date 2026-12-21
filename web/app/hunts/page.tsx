@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { type HuntStatus, useHunts } from "@/lib/hunts";
+import { RetryBox } from "@/components/RetryBox";
+import { type HuntStatus, saveHunt, type SavedHunt, useHunts } from "@/lib/hunts";
+import { filledKeys, useSettings } from "@/lib/settings";
 import { API } from "@/lib/useJob";
 
 const LABEL: Record<HuntStatus, { text: string; dot: string }> = {
@@ -34,7 +37,35 @@ export default function Hunts() {
   const [now, setNow] = useState(0);
   useEffect(() => queueMicrotask(() => setNow(Date.now())), []);
   const waiting = hunts.filter((h) => status[h.id] === "waiting_approval");
+  const s = useSettings();
+  const router = useRouter();
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
+  // A fresh hunt on the same run, with the user's note; the server stops the old one if it is still going.
+  const retry = async (h: SavedHunt, note: string) => {
+    setRetryError(null);
+    const r = await fetch(`${API}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        run_url: h.url,
+        panel_size: s.panelSize,
+        approval_mode: s.mode,
+        keys: filledKeys(s.keys),
+        retry_of: h.id,
+        note: note || undefined,
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      setRetryError(d.detail ?? `HTTP ${r.status}`);
+      return;
+    }
+    saveHunt(d.job_id, h.url, h.id);
+    router.push(`/hunt?job=${d.job_id}`);
+  };
+  const byId = Object.fromEntries(hunts.map((h) => [h.id, h]));
   return (
     <main className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl px-6 pb-16 pt-14">
@@ -74,7 +105,11 @@ export default function Hunts() {
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${l?.dot ?? "bg-line"}`} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-mono text-sm text-bone">{p.repo}</span>
-                    <span className="block text-xs text-fog">{p.run && `run ${p.run} · `}{now ? ago(h.at, now) : ""}</span>
+                    <span className="block text-xs text-fog">
+                      {p.run && `run ${p.run} · `}
+                      {now ? ago(h.at, now) : ""}
+                      {h.retryOf && ` · retry of the hunt from ${byId[h.retryOf] && now ? ago(byId[h.retryOf].at, now) : "earlier"}`}
+                    </span>
                   </span>
                   <span className={`shrink-0 text-sm ${st === "waiting_approval" ? "text-lantern" : "text-fog"}`}>
                     {l?.text ?? "…"}
@@ -82,7 +117,8 @@ export default function Hunts() {
                 </>
               );
               return (
-                <li key={h.id} className="flex items-center gap-2 px-2">
+                <li key={h.id} className="px-2">
+                  <div className="flex items-center gap-2">
                   {st === "gone" ? (
                     <span className="flex min-w-0 flex-1 items-center gap-3 px-2 py-3 opacity-60">{row}</span>
                   ) : (
@@ -93,6 +129,19 @@ export default function Hunts() {
                       {row}
                     </Link>
                   )}
+                  {st !== "gone" && h.url && (
+                    <button
+                      onClick={() => {
+                        setRetryError(null);
+                        setRetryId(retryId === h.id ? null : h.id);
+                      }}
+                      aria-expanded={retryId === h.id}
+                      title="Retry this run from the start, with an optional note for the agent"
+                      className="shrink-0 rounded px-2 py-1 text-sm text-fog hover:bg-ash hover:text-bone"
+                    >
+                      ↻ Retry
+                    </button>
+                  )}
                   <button
                     onClick={() => forget(h.id)}
                     aria-label={`Remove ${p.repo} run ${p.run} from this list`}
@@ -101,6 +150,17 @@ export default function Hunts() {
                   >
                     ×
                   </button>
+                  </div>
+                  {retryId === h.id && (
+                    <div className="px-2 pb-3 pt-1">
+                      <RetryBox
+                        active={st === "running" || st === "queued" || st === "waiting_approval"}
+                        onRetry={(note) => retry(h, note)}
+                        onCancel={() => setRetryId(null)}
+                      />
+                      {retryError && <p className="mt-2 text-sm text-ember">{retryError}</p>}
+                    </div>
+                  )}
                 </li>
               );
             })}

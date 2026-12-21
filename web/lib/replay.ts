@@ -43,36 +43,58 @@ export function recordedChoice(events: JobEvent[], i: number): string | null {
 
 /**
  * Plays a recording into `emit`, with timestamps moved to now so timers read right.
- * Stops at each approval until `resume()` is called. `stop()` ends it for good.
+ * Stops at each approval until `resume()` is called. `hold()`/`release()` pause and continue the
+ * playback itself (the viewer's Pause button). `stop()` ends it for good (Restart builds a new player).
  */
-export function play(rec: Recording, emit: (e: JobEvent) => void, onStop: (choice: string | null) => void) {
+export function play(
+  rec: Recording,
+  emit: (e: JobEvent) => void,
+  onStop: (choice: string | null) => void,
+  onEnd?: () => void,
+) {
   const evs = rec.events;
   const delay = gaps(evs);
   let i = 0;
   let clock = Date.now() / 1000;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dead = false;
+  let held = false; // the viewer paused playback
+  let waiting = false; // stopped at a recorded approval
 
   const step = () => {
-    if (dead || i >= evs.length) return;
+    timer = null;
+    if (dead || held || i >= evs.length) return;
     clock += delay[i];
     emit({ ...evs[i], ts: clock } as JobEvent);
     const stopHere = isStop(evs, i);
     i += 1;
+    if (i >= evs.length) onEnd?.();
     if (stopHere) {
+      waiting = true;
       onStop(recordedChoice(evs, i - 1));
       return;
     }
     schedule();
   };
   const schedule = () => {
-    if (dead || i >= evs.length) return;
+    if (dead || held || waiting || timer || i >= evs.length) return;
     timer = setTimeout(step, delay[i] * 1000);
   };
 
   schedule();
   return {
     resume() {
+      waiting = false;
+      clock = Date.now() / 1000;
+      schedule();
+    },
+    hold() {
+      held = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+    release() {
+      held = false;
       clock = Date.now() / 1000;
       schedule();
     },
