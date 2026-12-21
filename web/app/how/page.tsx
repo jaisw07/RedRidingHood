@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { AgentGraph } from "@/components/AgentGraph";
+
 const STEPS = [
   {
     title: "Read the failure",
@@ -23,7 +25,7 @@ const STEPS = [
   },
   {
     title: "Fix in a sandbox",
-    body: "The fixer only proposes edits. Code applies them on a fork owned by our bot, after a policy gate: no test files, no workflows, no secrets, a size cap. Real GitHub CI runs on each try, up to three. You get a compare link and open the PR yourself.",
+    body: "The fixer only proposes edits. Code applies them on a fork owned by our bot, after a policy gate: no workflows, no test files unless you unlock them, no secrets. Big or off-plan patches come back to you. Real GitHub CI runs on each try, up to three, and the panel reviews the passing diff. You get a compare link and open the PR yourself.",
   },
 ];
 
@@ -36,13 +38,11 @@ const RULES = [
 export default function How() {
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-6 pb-20 pt-14">
+      <div className="mx-auto max-w-5xl px-6 pb-20 pt-14">
         <h1 className="text-4xl font-bold tracking-tight text-bone">How the hunt works</h1>
-        <p className="mt-3 text-lg text-bone/80">
-          One paste starts a chain of small agents. Each has one job, and code checks the work between them.
-        </p>
+        <AgentGraph />
 
-        <ol className="mt-10 flex flex-col">
+        <ol className="mt-14 flex max-w-3xl flex-col">
           {STEPS.map((s, i) => (
             <li key={s.title} className="relative pb-9 pl-12">
               {i < STEPS.length - 1 && <span aria-hidden className="absolute bottom-0 left-[11px] top-8 w-px bg-line" />}
